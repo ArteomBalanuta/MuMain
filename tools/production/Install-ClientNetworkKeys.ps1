@@ -15,6 +15,9 @@ four uint32 values per key array, 32 bytes of xor32) and writes the client data 
 Enc1.dat and Dec2.dat use the SimpleModulusKeySerializer format: bytes 0x12 0x11, the uint32 LE length 0x30, then the
 twelve values as uint32 LE, each XORed with the serializer table value of its index within its group of four.
 
+A modulus value of 0 is refused. Each file is written to a temporary file in -DataDir and then moved over the target,
+so an interrupted run leaves either the old file or the new one, never a truncated one.
+
 A file whose bytes already match is left alone, so a second run with the same keys changes nothing. Key values are
 never printed.
 
@@ -128,6 +131,11 @@ function Read-KeyMaterial {
         $result[$name] = Get-IntegerArray -Value $value -Field "$Direction.$name" -Count 4 -Maximum $UInt32Max
     }
 
+    # The modulus is a divisor of the simple modulus algorithm; a zero would make every packet fail to encrypt.
+    if ($result['modulus'] -contains 0) {
+        throw "$KeysFileName '$Direction.modulus' must not contain 0"
+    }
+
     return $result
 }
 
@@ -203,6 +211,37 @@ function Test-SameBytes {
     }
 
     return $true
+}
+
+function Write-FileAtomically {
+    param([string] $Path, [byte[]] $Bytes)
+    # Written beside the target and moved over it, so an interrupted run leaves either the old file or the new one,
+    # never a truncated one.
+    $folder = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($Path))
+    $temp = Join-Path $folder ('.{0}.{1}.tmp' -f [System.IO.Path]::GetFileName($Path), [guid]::NewGuid().ToString('N'))
+    try {
+        $stream = [System.IO.FileStream]::new($temp, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write)
+        try {
+            $stream.Write($Bytes, 0, $Bytes.Length)
+            $stream.Flush($true)
+        }
+        finally {
+            $stream.Dispose()
+        }
+
+        if (Test-Path -LiteralPath $Path -PathType Leaf) {
+            # [NullString]::Value, because PowerShell passes $null to a string parameter as an empty string.
+            [System.IO.File]::Replace($temp, $Path, [NullString]::Value)
+        }
+        else {
+            [System.IO.File]::Move($temp, $Path)
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $temp -PathType Leaf) {
+            Remove-Item -LiteralPath $temp -Force
+        }
+    }
 }
 
 function Set-CurrentUserOnlyAcl {
@@ -306,7 +345,7 @@ try {
             Set-CurrentUserOnlyAcl -Path $createdList
         }
 
-        [System.IO.File]::WriteAllBytes($target, $bytes)
+        Write-FileAtomically -Path $target -Bytes $bytes
         if ($exists) {
             Write-Output "CHANGED: replaced $target"
         }
