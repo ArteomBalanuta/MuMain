@@ -17,7 +17,7 @@ Mode=Windowed
 SoundVolume=5
 MusicVolume=5
 [CONNECTION SETTINGS]
-ServerIP=localhost
+ServerIP=83.218.196.156
 ServerPort=44406
 ; A WebSocket relay every connection goes through instead of TCP, e.g. wss://relay.example.com/{host}/{port}:
 ; {host} and {port} become the server being dialled. Empty: connect over TCP.
@@ -54,3 +54,5 @@ DisableWingShadow=0
 DisableBodyShadows=0
 FpsCap=-1
 Backend=default
+; Texture pack: a folder in Data/TexturePacks whose files replace the originals; empty = original textures.
+TexturePack=hud_hd
