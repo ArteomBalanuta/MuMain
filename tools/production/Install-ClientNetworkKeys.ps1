@@ -1,0 +1,323 @@
+#Requires -Version 7.0
+<#
+.SYNOPSIS
+Installs the private game server connection keys of network-keys.json into the Data folder of a MuMain client.
+
+.DESCRIPTION
+Reads network-keys.json from the secrets folder, checks it against the rules of network-keys.schema.json (format 1,
+four uint32 values per key array, 32 bytes of xor32) and writes the client data files that secrets-layout.json
+"clientDataFiles" describes into -DataDir:
+
+  Enc1.dat   client->server encryption keys (clientToServer modulus, encrypt, xor)
+  Dec2.dat   server->client decryption keys (serverToClient modulus, decrypt, xor)
+  Xor32.dat  the 32 bytes of xor32
+
+Enc1.dat and Dec2.dat use the SimpleModulusKeySerializer format: bytes 0x12 0x11, the uint32 LE length 0x30, then the
+twelve values as uint32 LE, each XORed with the serializer table value of its index within its group of four.
+
+A file whose bytes already match is left alone, so a second run with the same keys changes nothing. Key values are
+never printed.
+
+What it changes and how to undo it: before a file is replaced or created, the script copies the files it replaces to
+<SecretsDir>\backups\Install-ClientNetworkKeys-<yyyyMMdd-HHmmss>\ and lists the files it creates there in
+created-files.txt, and prints that folder. To undo, copy the backed-up files back into -DataDir and delete the files
+listed in created-files.txt from -DataDir (a client without Xor32.dat, Enc1.dat or Dec2.dat uses the default key of that
+part).
+
+.PARAMETER SecretsDir
+The production secrets folder that holds network-keys.json. Defaults to the environment variable OPENMU_SECRETS_DIR.
+
+.PARAMETER DataDir
+The Data folder of the installed client (next to the client library).
+
+.PARAMETER DryRun
+Writes nothing; prints every planned action as a line starting with WOULD:.
+
+.EXAMPLE
+pwsh -File Install-ClientNetworkKeys.ps1 -DataDir 'C:\Games\MU\Data' -DryRun
+#>
+[CmdletBinding()]
+param(
+    [string] $SecretsDir = $env:OPENMU_SECRETS_DIR,
+
+    [Parameter(Mandatory = $true)]
+    [string] $DataDir,
+
+    [switch] $DryRun
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$ScriptName = 'Install-ClientNetworkKeys'
+$KeysFileName = 'network-keys.json'
+# 0x3F08A79B, 0xE25CC287, 0x93D27AB9, 0x20DEA7BF; written in decimal because PowerShell reads a hex literal with the
+# top bit set as a negative Int32.
+$SerializerXorTable = [long[]]@(1057531803, 3797729927, 2480044729, 551462847)
+$KeyFileHeader = [byte[]]@(0x12, 0x11)
+$SerializerKeyLength = 0x30
+$UInt32Max = [long]4294967295
+
+function Get-JsonProperty {
+    param([object] $Object, [string] $Name, [string] $Where)
+    $property = $Object.PSObject.Properties[$Name]
+    if ($null -eq $property) {
+        throw "$KeysFileName is missing '$Where$Name'"
+    }
+
+    return , $property.Value
+}
+
+function Assert-OnlyProperties {
+    param([object] $Object, [string[]] $Allowed, [string] $Where)
+    if ($Object -isnot [System.Management.Automation.PSCustomObject]) {
+        throw "$KeysFileName '$Where' must be an object"
+    }
+
+    foreach ($name in $Object.PSObject.Properties.Name) {
+        if ($Allowed -notcontains $name) {
+            throw "$KeysFileName has the unknown property '$Where$name'"
+        }
+    }
+}
+
+function ConvertTo-CheckedInteger {
+    param([object] $Value, [string] $Field, [long] $Maximum)
+    $rule = "$KeysFileName '$Field' must hold integers from 0 to $Maximum"
+    $isNumber = $Value -is [int] -or $Value -is [long] -or $Value -is [decimal] -or $Value -is [double] -or
+        $Value -is [System.Numerics.BigInteger]
+    if (-not $isNumber) {
+        throw $rule
+    }
+
+    try {
+        $number = [decimal]$Value
+    }
+    catch {
+        throw $rule
+    }
+
+    if ($number -ne [decimal]::Truncate($number) -or $number -lt 0 -or $number -gt $Maximum) {
+        throw $rule
+    }
+
+    return [long]$number
+}
+
+function Get-IntegerArray {
+    param([object] $Value, [string] $Field, [int] $Count, [long] $Maximum)
+    if ($Value -isnot [System.Array] -or $Value.Length -ne $Count) {
+        throw "$KeysFileName '$Field' must be an array of $Count integers"
+    }
+
+    $result = [long[]]::new($Count)
+    for ($i = 0; $i -lt $Count; $i++) {
+        $result[$i] = ConvertTo-CheckedInteger -Value $Value[$i] -Field $Field -Maximum $Maximum
+    }
+
+    return , $result
+}
+
+function Read-KeyMaterial {
+    param([object] $Root, [string] $Direction)
+    $material = Get-JsonProperty -Object $Root -Name $Direction -Where ''
+    Assert-OnlyProperties -Object $material -Allowed @('modulus', 'encrypt', 'decrypt', 'xor') -Where "$Direction."
+    $result = @{}
+    foreach ($name in 'modulus', 'encrypt', 'decrypt', 'xor') {
+        $value = Get-JsonProperty -Object $material -Name $name -Where "$Direction."
+        $result[$name] = Get-IntegerArray -Value $value -Field "$Direction.$name" -Count 4 -Maximum $UInt32Max
+    }
+
+    return $result
+}
+
+function Read-NetworkKeys {
+    param([string] $Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "$KeysFileName not found in the secrets folder"
+    }
+
+    try {
+        $root = [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    }
+    catch {
+        # The parser's message quotes the text around the error, which may be key values.
+        throw "$KeysFileName is not valid JSON"
+    }
+
+    Assert-OnlyProperties -Object $root -Allowed @('format', 'clientVersion', 'clientToServer', 'serverToClient', 'xor32') -Where ''
+    $format = Get-JsonProperty -Object $root -Name 'format' -Where ''
+    if (-not ($format -is [int] -or $format -is [long]) -or $format -ne 1) {
+        throw "$KeysFileName 'format' must be 1"
+    }
+
+    $clientVersion = Get-JsonProperty -Object $root -Name 'clientVersion' -Where ''
+    if ($clientVersion -isnot [string]) {
+        throw "$KeysFileName 'clientVersion' must be a string"
+    }
+
+    $xor32 = Get-IntegerArray -Value (Get-JsonProperty -Object $root -Name 'xor32' -Where '') -Field 'xor32' -Count 32 -Maximum 255
+    return @{
+        ClientToServer = Read-KeyMaterial -Root $root -Direction 'clientToServer'
+        ServerToClient = Read-KeyMaterial -Root $root -Direction 'serverToClient'
+        Xor32 = $xor32
+    }
+}
+
+function Add-UInt32LittleEndian {
+    param([System.Collections.Generic.List[byte]] $Bytes, [long] $Value)
+    for ($shift = 0; $shift -lt 32; $shift += 8) {
+        $Bytes.Add([byte](($Value -shr $shift) -band 0xFF))
+    }
+}
+
+function ConvertTo-KeyFileBytes {
+    param([long[]] $Modulus, [long[]] $Key, [long[]] $Xor)
+    $bytes = [System.Collections.Generic.List[byte]]::new()
+    $bytes.AddRange($KeyFileHeader)
+    Add-UInt32LittleEndian -Bytes $bytes -Value $SerializerKeyLength
+    foreach ($group in @(, $Modulus) + @(, $Key) + @(, $Xor)) {
+        for ($i = 0; $i -lt 4; $i++) {
+            Add-UInt32LittleEndian -Bytes $bytes -Value ($group[$i] -bxor $SerializerXorTable[$i])
+        }
+    }
+
+    return , $bytes.ToArray()
+}
+
+function Test-SameBytes {
+    param([string] $Path, [byte[]] $Expected)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        return $false
+    }
+
+    $actual = [System.IO.File]::ReadAllBytes($Path)
+    if ($actual.Length -ne $Expected.Length) {
+        return $false
+    }
+
+    for ($i = 0; $i -lt $actual.Length; $i++) {
+        if ($actual[$i] -ne $Expected[$i]) {
+            return $false
+        }
+    }
+
+    return $true
+}
+
+function Set-CurrentUserOnlyAcl {
+    param([string] $Path)
+    if (-not $IsWindowsHost) {
+        return
+    }
+
+    $acl = Get-Acl -LiteralPath $Path
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($rule in @($acl.Access)) {
+        [void]$acl.RemoveAccessRule($rule)
+    }
+
+    $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+    if (Test-Path -LiteralPath $Path -PathType Container) {
+        $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($user, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')
+    }
+    else {
+        $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($user, 'FullControl', 'Allow')
+    }
+
+    $acl.AddAccessRule($rule)
+    Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+function New-BackupFolder {
+    param([string] $SecretsFolder)
+    $backups = Join-Path $SecretsFolder 'backups'
+    if (-not (Test-Path -LiteralPath $backups -PathType Container)) {
+        [void](New-Item -ItemType Directory -Path $backups)
+        Set-CurrentUserOnlyAcl -Path $backups
+    }
+
+    $folder = Join-Path $backups ('{0}-{1}' -f $ScriptName, (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    [void](New-Item -ItemType Directory -Path $folder)
+    Set-CurrentUserOnlyAcl -Path $folder
+    return $folder
+}
+
+$IsWindowsHost = [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT
+
+try {
+    if ([string]::IsNullOrWhiteSpace($SecretsDir)) {
+        throw 'No secrets folder: pass -SecretsDir or set OPENMU_SECRETS_DIR'
+    }
+
+    if (-not (Test-Path -LiteralPath $SecretsDir -PathType Container)) {
+        throw "The secrets folder $SecretsDir does not exist"
+    }
+
+    if (-not (Test-Path -LiteralPath $DataDir -PathType Container)) {
+        throw "The client Data folder $DataDir does not exist"
+    }
+
+    $keys = Read-NetworkKeys -Path (Join-Path $SecretsDir $KeysFileName)
+    $c2s = $keys.ClientToServer
+    $s2c = $keys.ServerToClient
+    $planned = [ordered]@{
+        'Enc1.dat' = ConvertTo-KeyFileBytes -Modulus $c2s.modulus -Key $c2s.encrypt -Xor $c2s.xor
+        'Dec2.dat' = ConvertTo-KeyFileBytes -Modulus $s2c.modulus -Key $s2c.decrypt -Xor $s2c.xor
+        'Xor32.dat' = [byte[]]$keys.Xor32
+    }
+
+    $backupFolder = $null
+    foreach ($name in $planned.Keys) {
+        $target = Join-Path $DataDir $name
+        $bytes = $planned[$name]
+        if (Test-SameBytes -Path $target -Expected $bytes) {
+            Write-Output "OK: $target is up to date"
+            continue
+        }
+
+        $exists = Test-Path -LiteralPath $target -PathType Leaf
+        if ($DryRun) {
+            if ($exists) {
+                Write-Output "WOULD: back up $target to <SecretsDir>\backups\$ScriptName-<yyyyMMdd-HHmmss>\$name"
+                Write-Output "WOULD: replace $target ($($bytes.Length) bytes)"
+            }
+            else {
+                Write-Output "WOULD: record $name in <SecretsDir>\backups\$ScriptName-<yyyyMMdd-HHmmss>\created-files.txt"
+                Write-Output "WOULD: create $target ($($bytes.Length) bytes)"
+            }
+
+            continue
+        }
+
+        if ($null -eq $backupFolder) {
+            $backupFolder = New-BackupFolder -SecretsFolder $SecretsDir
+            Write-Output "CHANGED: backup folder $backupFolder"
+        }
+
+        $backupFile = Join-Path $backupFolder $name
+        if ($exists) {
+            Copy-Item -LiteralPath $target -Destination $backupFile
+            Set-CurrentUserOnlyAcl -Path $backupFile
+        }
+        else {
+            $createdList = Join-Path $backupFolder 'created-files.txt'
+            [System.IO.File]::AppendAllText($createdList, "$name`r`n", [System.Text.UTF8Encoding]::new($false))
+            Set-CurrentUserOnlyAcl -Path $createdList
+        }
+
+        [System.IO.File]::WriteAllBytes($target, $bytes)
+        if ($exists) {
+            Write-Output "CHANGED: replaced $target"
+        }
+        else {
+            Write-Output "CHANGED: created $target"
+        }
+    }
+
+    exit 0
+}
+catch {
+    Write-Output "ERROR: $($_.Exception.Message)"
+    exit 1
+}

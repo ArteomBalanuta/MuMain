@@ -307,6 +307,17 @@ if(DOTNET_EXECUTABLE)
             --artifacts-path ${MU_DOTNET_SELF_CHECK_ARTIFACTS}
     )
     set_tests_properties(outbound_flush_loop PROPERTIES TIMEOUT 30)
+
+    # Runs tools/production/Install-ClientNetworkKeys.ps1 under PowerShell (pwsh when installed).
+    add_test(
+        NAME network_key_files
+        COMMAND "${CMAKE_COMMAND}" -E env --unset=Platform
+            "${DOTNET_EXECUTABLE}" run
+            --project ${CMAKE_CURRENT_SOURCE_DIR}/network_key_files_self_check/NetworkKeyFilesSelfCheck.csproj
+            --configuration Release
+            --artifacts-path ${MU_DOTNET_SELF_CHECK_ARTIFACTS}
+    )
+    set_tests_properties(network_key_files PROPERTIES TIMEOUT 120)
 endif()
 
 mu_add_test(
