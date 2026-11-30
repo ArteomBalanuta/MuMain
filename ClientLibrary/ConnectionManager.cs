@@ -170,9 +170,11 @@ public unsafe partial class ConnectionManager
 
     private static int BeginConnectInner(string host, int port, bool isEncrypted, delegate* unmanaged<int, int, byte*, void> onPacketReceived, delegate* unmanaged<int, void> onDisconnected, delegate* unmanaged<int, void> onOpened)
     {
+        // Before the pipe exists: a malformed key file fails the connect without opening anything.
+        var keys = isEncrypted ? NetworkKeyFiles.Current : null;
         var pipe = new DeferredTcpPipe();
-        var encryptor = isEncrypted ? new PipelinedXor32Encryptor(new PipelinedSimpleModulusEncryptor(pipe.Output, PipelinedSimpleModulusEncryptor.DefaultClientKey).Writer) : null;
-        var decryptor = isEncrypted ? new PipelinedSimpleModulusDecryptor(pipe.Input, PipelinedSimpleModulusDecryptor.DefaultClientKey) : null;
+        var encryptor = keys is null ? null : new PipelinedXor32Encryptor(new PipelinedSimpleModulusEncryptor(pipe.Output, keys.Encryption).Writer, keys.Xor32);
+        var decryptor = keys is null ? null : new PipelinedSimpleModulusDecryptor(pipe.Input, keys.Decryption);
         var connection = new Connection(pipe, decryptor, encryptor, new NullLogger<Connection>());
         var handle = Interlocked.Increment(ref _maxHandle);
         var wrapper = new ConnectionWrapper(handle, connection, pipe, onPacketReceived, onDisconnected, onOpened);
