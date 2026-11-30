@@ -22,10 +22,10 @@ A file whose bytes already match is left alone, so a second run with the same ke
 never printed.
 
 What it changes and how to undo it: before a file is replaced or created, the script copies the files it replaces to
-<SecretsDir>\backups\Install-ClientNetworkKeys-<yyyyMMdd-HHmmss>\ and lists the files it creates there in
-created-files.txt, and prints that folder. To undo, copy the backed-up files back into -DataDir and delete the files
-listed in created-files.txt from -DataDir (a client without Xor32.dat, Enc1.dat or Dec2.dat uses the default key of that
-part).
+<SecretsDir>\backups\Install-ClientNetworkKeys-<yyyyMMdd-HHmmss>\ (with -2, -3, ... added when a run in the same
+second already made that folder), lists the files it creates there in created-files.txt, and prints that folder. To
+undo, copy the backed-up files back into -DataDir and delete the files listed in created-files.txt from -DataDir (a
+client without Xor32.dat, Enc1.dat or Dec2.dat uses the default key of that part).
 
 .PARAMETER SecretsDir
 The production secrets folder that holds network-keys.json. Defaults to the environment variable OPENMU_SECRETS_DIR.
@@ -250,22 +250,30 @@ function Set-CurrentUserOnlyAcl {
         return
     }
 
-    $acl = Get-Acl -LiteralPath $Path
-    $acl.SetAccessRuleProtection($true, $false)
-    foreach ($rule in @($acl.Access)) {
-        [void]$acl.RemoveAccessRule($rule)
-    }
-
+    # A fresh security object written with SetAccessControl changes only the access rules. Set-Acl writes the owner
+    # and the audit rules too, which needs SeSecurityPrivilege on some volumes.
     $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
     if (Test-Path -LiteralPath $Path -PathType Container) {
+        $info = [System.IO.DirectoryInfo]::new($Path)
+        $acl = [System.Security.AccessControl.DirectorySecurity]::new()
         $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($user, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')
     }
     else {
+        $info = [System.IO.FileInfo]::new($Path)
+        $acl = [System.Security.AccessControl.FileSecurity]::new()
         $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($user, 'FullControl', 'Allow')
     }
 
+    $acl.SetAccessRuleProtection($true, $false)
     $acl.AddAccessRule($rule)
-    Set-Acl -LiteralPath $Path -AclObject $acl
+    if ($null -ne $info.PSObject.Methods['SetAccessControl']) {
+        # .NET Framework (Windows PowerShell 5.1)
+        $info.SetAccessControl($acl)
+    }
+    else {
+        # .NET (PowerShell 7), where SetAccessControl is an extension method
+        [System.IO.FileSystemAclExtensions]::SetAccessControl($info, $acl)
+    }
 }
 
 function New-BackupFolder {
@@ -276,8 +284,25 @@ function New-BackupFolder {
         Set-CurrentUserOnlyAcl -Path $backups
     }
 
-    $folder = Join-Path $backups ('{0}-{1}' -f $ScriptName, (Get-Date -Format 'yyyyMMdd-HHmmss'))
-    [void](New-Item -ItemType Directory -Path $folder)
+    # Two runs within one second get the same timestamp; the later one adds -2, -3, ... to the name.
+    $baseName = '{0}-{1}' -f $ScriptName, (Get-Date -Format 'yyyyMMdd-HHmmss')
+    $suffix = 1
+    while ($true) {
+        $name = if ($suffix -eq 1) { $baseName } else { '{0}-{1}' -f $baseName, $suffix }
+        $folder = Join-Path $backups $name
+        try {
+            [void](New-Item -ItemType Directory -Path $folder -ErrorAction Stop)
+            break
+        }
+        catch {
+            if (-not (Test-Path -LiteralPath $folder) -or $suffix -ge 100) {
+                throw
+            }
+
+            $suffix++
+        }
+    }
+
     Set-CurrentUserOnlyAcl -Path $folder
     return $folder
 }
