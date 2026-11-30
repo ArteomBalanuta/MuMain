@@ -19,7 +19,9 @@ Pack to go back.
   `--shown <px>` tunes it for another on-screen size.
 
 The bottom bar (`newui_menu*`, skill box, exp bar) and art of 64 px or less are written at 4x, the
-rest at 2x. The model's output is blended 50/50 with a Lanczos upscale (`--ai-weight`), 30% for
+rest at 2x. Plain decoration (frames, borders, ornaments, backs, empty buttons, gauges) gets the model's full
+output (`--pure-weight`); art that may carry glyphs (the QWER and 1-0 bar strips, labeled buttons, tabs,
+titles, login and map-name art, or anything unmatched) is blended 50/50 with a Lanczos upscale (`--ai-weight`), 30% for
 textures with numbers or text in their name: the pure model output redraws small baked-in glyphs.
 
 ## Setup

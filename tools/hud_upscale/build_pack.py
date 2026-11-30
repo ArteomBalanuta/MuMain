@@ -139,7 +139,8 @@ def main():
     ap.add_argument("--default-scale", type=int, default=2)
     ap.add_argument("--model", default=str(HERE / "models" / "4x-UltraSharp.safetensors"))
     ap.add_argument("--compare", default="")
-    ap.add_argument("--ai-weight", type=float, default=0.5)
+    ap.add_argument("--ai-weight", type=float, default=0.5, help="model share for art that may carry glyphs")
+    ap.add_argument("--pure-weight", type=float, default=1.0, help="model share for plain decoration (frames, borders)")
     ap.add_argument("--extra", default="",
                     help="engine-drawn textures the theme scan can't see, Data-relative, comma separated; "
                          "'path:CxR' splits it into a C x R grid of frames (e.g. Interface/CursorTalk.ozt:2x2)")
@@ -168,6 +169,22 @@ def main():
     # Font atlases: the model redraws glyphs. guild/flag: drawn on at runtime, shrunk back on load (texture-packs.md).
     SKIP = re.compile(r"^(font|fonttest|fontinput)\.|^guild\.|^flag\.", re.I)
     TEXTY = re.compile(r"number|num|digit|font|text|letter|score", re.I)
+    # Art with baked-in letters or digits: the bar strips (QWER, 1-0), labeled buttons, tabs, titles,
+    # the login art. Keeps the blend (--ai-weight).
+    GLYPH = re.compile(r"menu0[1-3]|_ok|_yes|_no\d|ok\d|cancel|accept|title|name|logo|lv|level|page|buy|cash|"
+                       r"return|tab|txt|msg_|rank|gens|_b_|^lo_|_lo_|login|lsbg|master|op1_|op2_|team|barrack|mark|icon|quest|"
+                       r"skill|help|chat", re.I)
+    # Plain decoration: frames, borders, ornaments, backs, empty buttons, gauges. Nothing for the model to
+    # redraw wrongly, so its full output (--pure-weight).
+    DECOR = re.compile(r"msgbox|frame|back|line|box|deco|ornament|corner|border|edge|bar(?!rack)|gauge|panel|bg|window|"
+                       r"scroll|empty|exit|menu_(red|green|blue|ag|sd)|lock|slot", re.I)
+
+    def weight_of(p):
+        if TEXTY.search(p.stem): return 0.3
+        if GLYPH.search(p.stem): return a.ai_weight
+        if DECOR.search(p.stem): return a.pure_weight
+        return a.ai_weight
+
     weights = {}
     seen = set(textures)
     for folder in filter(None, (s.strip() for s in a.sweep.split(","))):
@@ -181,8 +198,8 @@ def main():
             textures.append(p); seen.add(p)
             if max(w, h) <= 64:
                 s4.append(p.name.lower())
-            if TEXTY.search(p.stem):
-                weights[p] = 0.3
+    weights = {t: weight_of(t) for t in textures}
+    print(dict(collections.Counter(weights.values())), "textures per AI weight", flush=True)
     print(f"{len(textures)} textures, {sum(1 for t in textures if len(rects.get(t, ())) > 1)} multi-sprite, "
           f"{sum(1 for t in textures if t in tiled)} tiled", flush=True)
     ups = Upscaler(a.model)
