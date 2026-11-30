@@ -1,0 +1,1 @@
+Interface/Cursor.ozt,Interface/CursorAddIn.OZT,Interface/CursorAttack.ozt,Interface/CursorAttack2.OZT,Interface/CursorDontMove.OZT,Interface/CursorEye.ozt:2x2,Interface/CursorGet.ozt,Interface/CursorLeanAgainst.ozt,Interface/CursorPush.ozt,Interface/CursorRepair.OZT,Interface/CursorSitDown.ozt,Interface/CursorTalk.ozt:2x2,Interface/Cursorid.OZT
