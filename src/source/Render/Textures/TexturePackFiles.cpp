@@ -65,7 +65,14 @@ const std::filesystem::path* TexturePackFiles::Find(std::wstring_view dataPath) 
     if (m_files.empty())
         return nullptr;
 
-    const std::optional<std::wstring_view> inData = AssetPath::InDataFolder(dataPath);
+    // RmlUi asks for a theme's art through the stylesheet's folder, as in
+    // "Data/Interface/RmlUi/themes/legacy/../../../newui_menu01.OZJ": the file
+    // system opens the original through the "..", so the lookup collapses them too.
+    std::wstring path(dataPath);
+    std::replace(path.begin(), path.end(), L'\\', L'/');
+    const std::wstring normal = std::filesystem::path(path).lexically_normal().generic_wstring();
+
+    const std::optional<std::wstring_view> inData = AssetPath::InDataFolder(normal);
     if (!inData)
         return nullptr;
 

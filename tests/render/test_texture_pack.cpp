@@ -112,6 +112,18 @@ TEST_CASE("a copy matches in any case and with either separator [render][texture
     CHECK(*copy == pack.folder.path / "Interface" / "newui_button.ozt");
 }
 
+TEST_CASE("a path through a theme's folder finds the copy [render][texture_pack]")
+{
+    const PackFolder pack;
+    const TexturePackFiles files = TexturePackFiles::List(pack.folder.path);
+
+    // How RmlUi names a stylesheet's art: relative to the stylesheet.
+    CHECK(files.Find(L"Data/Interface/RmlUi/themes/legacy/../../../NewUI_Button.OZT") != nullptr);
+    CHECK(files.Find(L"Data\\Interface\\.\\newui_button.ozt") != nullptr);
+    // ".." that climbs out of Data is not in the pack.
+    CHECK(files.Find(L"Data/../World1/TileGrass01.OZJ") == nullptr);
+}
+
 TEST_CASE("a file the pack lacks, or one outside Data, has no copy [render][texture_pack]")
 {
     const PackFolder pack;
