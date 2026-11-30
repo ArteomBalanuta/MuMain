@@ -15,14 +15,17 @@ four uint32 values per key array, 32 bytes of xor32) and writes the client data 
 Enc1.dat and Dec2.dat use the SimpleModulusKeySerializer format: bytes 0x12 0x11, the uint32 LE length 0x30, then the
 twelve values as uint32 LE, each XORed with the serializer table value of its index within its group of four.
 
+A modulus value of 0 is refused. Each file is written to a temporary file in -DataDir and then moved over the target,
+so an interrupted run leaves either the old file or the new one, never a truncated one.
+
 A file whose bytes already match is left alone, so a second run with the same keys changes nothing. Key values are
 never printed.
 
 What it changes and how to undo it: before a file is replaced or created, the script copies the files it replaces to
-<SecretsDir>\backups\Install-ClientNetworkKeys-<yyyyMMdd-HHmmss>\ and lists the files it creates there in
-created-files.txt, and prints that folder. To undo, copy the backed-up files back into -DataDir and delete the files
-listed in created-files.txt from -DataDir (a client without Xor32.dat, Enc1.dat or Dec2.dat uses the default key of that
-part).
+<SecretsDir>\backups\Install-ClientNetworkKeys-<yyyyMMdd-HHmmss>\ (with -2, -3, ... added when a run in the same
+second already made that folder), lists the files it creates there in created-files.txt, and prints that folder. To
+undo, copy the backed-up files back into -DataDir and delete the files listed in created-files.txt from -DataDir (a
+client without Xor32.dat, Enc1.dat or Dec2.dat uses the default key of that part).
 
 .PARAMETER SecretsDir
 The production secrets folder that holds network-keys.json. Defaults to the environment variable OPENMU_SECRETS_DIR.
@@ -128,6 +131,11 @@ function Read-KeyMaterial {
         $result[$name] = Get-IntegerArray -Value $value -Field "$Direction.$name" -Count 4 -Maximum $UInt32Max
     }
 
+    # The modulus is a divisor of the simple modulus algorithm; a zero would make every packet fail to encrypt.
+    if ($result['modulus'] -contains 0) {
+        throw "$KeysFileName '$Direction.modulus' must not contain 0"
+    }
+
     return $result
 }
 
@@ -205,28 +213,67 @@ function Test-SameBytes {
     return $true
 }
 
+function Write-FileAtomically {
+    param([string] $Path, [byte[]] $Bytes)
+    # Written beside the target and moved over it, so an interrupted run leaves either the old file or the new one,
+    # never a truncated one.
+    $folder = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($Path))
+    $temp = Join-Path $folder ('.{0}.{1}.tmp' -f [System.IO.Path]::GetFileName($Path), [guid]::NewGuid().ToString('N'))
+    try {
+        $stream = [System.IO.FileStream]::new($temp, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write)
+        try {
+            $stream.Write($Bytes, 0, $Bytes.Length)
+            $stream.Flush($true)
+        }
+        finally {
+            $stream.Dispose()
+        }
+
+        if (Test-Path -LiteralPath $Path -PathType Leaf) {
+            # [NullString]::Value, because PowerShell passes $null to a string parameter as an empty string.
+            [System.IO.File]::Replace($temp, $Path, [NullString]::Value)
+        }
+        else {
+            [System.IO.File]::Move($temp, $Path)
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $temp -PathType Leaf) {
+            Remove-Item -LiteralPath $temp -Force
+        }
+    }
+}
+
 function Set-CurrentUserOnlyAcl {
     param([string] $Path)
     if (-not $IsWindowsHost) {
         return
     }
 
-    $acl = Get-Acl -LiteralPath $Path
-    $acl.SetAccessRuleProtection($true, $false)
-    foreach ($rule in @($acl.Access)) {
-        [void]$acl.RemoveAccessRule($rule)
-    }
-
+    # A fresh security object written with SetAccessControl changes only the access rules. Set-Acl writes the owner
+    # and the audit rules too, which needs SeSecurityPrivilege on some volumes.
     $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
     if (Test-Path -LiteralPath $Path -PathType Container) {
+        $info = [System.IO.DirectoryInfo]::new($Path)
+        $acl = [System.Security.AccessControl.DirectorySecurity]::new()
         $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($user, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')
     }
     else {
+        $info = [System.IO.FileInfo]::new($Path)
+        $acl = [System.Security.AccessControl.FileSecurity]::new()
         $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($user, 'FullControl', 'Allow')
     }
 
+    $acl.SetAccessRuleProtection($true, $false)
     $acl.AddAccessRule($rule)
-    Set-Acl -LiteralPath $Path -AclObject $acl
+    if ($null -ne $info.PSObject.Methods['SetAccessControl']) {
+        # .NET Framework (Windows PowerShell 5.1)
+        $info.SetAccessControl($acl)
+    }
+    else {
+        # .NET (PowerShell 7), where SetAccessControl is an extension method
+        [System.IO.FileSystemAclExtensions]::SetAccessControl($info, $acl)
+    }
 }
 
 function New-BackupFolder {
@@ -237,8 +284,25 @@ function New-BackupFolder {
         Set-CurrentUserOnlyAcl -Path $backups
     }
 
-    $folder = Join-Path $backups ('{0}-{1}' -f $ScriptName, (Get-Date -Format 'yyyyMMdd-HHmmss'))
-    [void](New-Item -ItemType Directory -Path $folder)
+    # Two runs within one second get the same timestamp; the later one adds -2, -3, ... to the name.
+    $baseName = '{0}-{1}' -f $ScriptName, (Get-Date -Format 'yyyyMMdd-HHmmss')
+    $suffix = 1
+    while ($true) {
+        $name = if ($suffix -eq 1) { $baseName } else { '{0}-{1}' -f $baseName, $suffix }
+        $folder = Join-Path $backups $name
+        try {
+            [void](New-Item -ItemType Directory -Path $folder -ErrorAction Stop)
+            break
+        }
+        catch {
+            if (-not (Test-Path -LiteralPath $folder) -or $suffix -ge 100) {
+                throw
+            }
+
+            $suffix++
+        }
+    }
+
     Set-CurrentUserOnlyAcl -Path $folder
     return $folder
 }
@@ -306,7 +370,7 @@ try {
             Set-CurrentUserOnlyAcl -Path $createdList
         }
 
-        [System.IO.File]::WriteAllBytes($target, $bytes)
+        Write-FileAtomically -Path $target -Bytes $bytes
         if ($exists) {
             Write-Output "CHANGED: replaced $target"
         }
