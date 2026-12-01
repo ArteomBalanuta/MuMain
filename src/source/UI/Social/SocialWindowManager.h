@@ -300,3 +300,12 @@ protected:
     std::deque<wchar_t*> m_RequestChatWindowList;
     std::deque<wchar_t*>::iterator m_RequestChatWindowListIter;
 };
+
+// Chat-room server packets for the room window dwWindowUIID. Each handler returns false, showing
+// nothing, for a packet it cannot read, such as one shorter than its message; none of them writes into ReceiveBuffer.
+void TranslateChattingProtocol(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size);
+bool ReceiveChatRoomConnectResult(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size);
+bool ReceiveChatRoomUserStateChange(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size);
+bool ReceiveChatRoomUserList(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size);
+bool ReceiveChatRoomChatText(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size);
+bool ReceiveChatRoomNoticeText(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size);
