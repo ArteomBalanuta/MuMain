@@ -3903,6 +3903,16 @@ void ClearUnusedCorner(Triangle_t& face)
     face.TexCoordIndex[FaceCorners] = 0;
 }
 
+// A stored face has no edge neighbours; the bytes where a Triangle_t keeps them hold light map coordinates.
+void ClearEdges(Triangle_t& face)
+{
+    for (short& edge : face.EdgeTriangleIndex)
+    {
+        edge = -1;
+    }
+    face.Front = false;
+}
+
 // Faces are stored with light map coordinates; the model keeps the leading Triangle_t part of each.
 bool ReadFaces(BmdBodyReader& body, Mesh_t& mesh, std::string& refusal)
 {
@@ -3921,6 +3931,7 @@ bool ReadFaces(BmdBodyReader& body, Mesh_t& mesh, std::string& refusal)
             return false;
         }
         ClearUnusedCorner(mesh.Triangles[j]);
+        ClearEdges(mesh.Triangles[j]);
     }
     return true;
 }

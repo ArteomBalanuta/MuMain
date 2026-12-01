@@ -1,9 +1,9 @@
 // doctest unit tests for the bounds of BMD::Open2: a model body is read through Render::Models::BmdBodyReader,
 // which never passes the body's end, and a body whose counts or indices do not fit what they index is refused,
 // logged with the file's name, and leaves the BMD unloaded. The names a body stores in fixed fields need not end in
-// a NUL; the loaded model's names always do, and a face's unused fourth corner indexes nothing. Every model shipped
-// in src/bin/Data still opens with the counts it stores, and none stores a texture or bone name that fills its whole
-// field.
+// a NUL; the loaded model's names always do, a face's unused fourth corner indexes nothing, and a face has no edge
+// neighbours whatever the file stores where a Triangle_t keeps them. Every model shipped in src/bin/Data still opens
+// with the counts it stores, and none stores a texture or bone name that fills its whole field.
 //
 // Run: ctest --test-dir <build directory> -R "bmd_open_bounds"
 
@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <cwctype>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -873,6 +874,46 @@ TEST_CASE("bmd_open_bounds: a face's unused fourth corner loads as index 0")
             CHECK(mesh.Triangles[j].VertexIndex[UnusedCorner] == 0);
             CHECK(mesh.Triangles[j].NormalIndex[UnusedCorner] == 0);
             CHECK(mesh.Triangles[j].TexCoordIndex[UnusedCorner] == 0);
+        }
+    }
+}
+
+TEST_CASE("bmd_open_bounds: a face's edge neighbours load as none, whatever bytes the file stores there")
+{
+    // A stored face holds light map coordinates where a Triangle_t keeps its edge neighbours and Front flag.
+    static_assert(sizeof(Triangle_t) <= sizeof(Triangle_t2), "a face is read from the start of what is stored");
+    constexpr std::size_t EdgesStart = offsetof(Triangle_t, EdgeTriangleIndex);
+    constexpr std::size_t FrontAt = offsetof(Triangle_t, Front);
+    constexpr std::uint8_t EdgeBytes[] = {0xFF, 0x7F};
+    constexpr std::uint8_t StoredFront = 0x01;
+    const CraftedFolder folder;
+    ModelSpec spec;
+    for (Triangle_t2& face : spec.meshes[0].faces)
+    {
+        auto* bytes = reinterpret_cast<std::uint8_t*>(&face);
+        for (std::size_t at = EdgesStart; at < FrontAt; ++at)
+        {
+            bytes[at] = EdgeBytes[(at - EdgesStart) % std::size(EdgeBytes)];
+        }
+        bytes[FrontAt] = StoredFront;
+    }
+    const std::vector<std::uint8_t> body = BuildBody(spec).bytes;
+    for (const std::uint8_t version : {Version10, Version12, Version14})
+    {
+        CAPTURE(VersionName(version));
+        auto model = std::make_unique<BMD>();
+        REQUIRE(folder.Open(std::string("stored_edges_v") + VersionName(version) + ".bmd", MakeFile(version, body),
+                            *model));
+        const Mesh_t& mesh = model->Meshs[0];
+        REQUIRE(mesh.NumTriangles == static_cast<short>(spec.meshes[0].faces.size()));
+        for (int j = 0; j < mesh.NumTriangles; ++j)
+        {
+            CAPTURE(j);
+            for (const short edge : mesh.Triangles[j].EdgeTriangleIndex)
+            {
+                CHECK(edge == -1);
+            }
+            CHECK_FALSE(mesh.Triangles[j].Front);
         }
     }
 }

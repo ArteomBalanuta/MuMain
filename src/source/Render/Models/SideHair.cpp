@@ -38,6 +38,11 @@ void CSideHair::Create(vec3_t ppVertexTransformed[MAX_MESH][MAX_VERTICES], BMD* 
     {
         return;
     }
+    // The side hair is the model's second mesh.
+    if (b->NumMeshs < 2)
+    {
+        return;
+    }
     short nHiddenMesh = o->HiddenMesh;
     short nBlendMesh = o->BlendMesh;
     if (nHiddenMesh == -2 || nBlendMesh == -2)
