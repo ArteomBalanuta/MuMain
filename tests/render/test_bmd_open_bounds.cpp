@@ -1,8 +1,9 @@
 // doctest unit tests for the bounds of BMD::Open2: a model body is read through Render::Models::BmdBodyReader,
 // which never passes the body's end, and a body whose counts or indices do not fit what they index is refused,
 // logged with the file's name, and leaves the BMD unloaded. The names a body stores in fixed fields need not end in
-// a NUL; the loaded model's names always do. Every model shipped in src/bin/Data still opens with the counts it
-// stores, and none stores a texture or bone name that fills its whole field.
+// a NUL; the loaded model's names always do, and a face's unused fourth corner indexes nothing. Every model shipped
+// in src/bin/Data still opens with the counts it stores, and none stores a texture or bone name that fills its whole
+// field.
 //
 // Run: ctest --test-dir <build directory> -R "bmd_open_bounds"
 
@@ -818,7 +819,7 @@ TEST_CASE("bmd_open_bounds: a refused file leaves a loaded BMD unloaded")
     CheckUnloaded(*model);
 }
 
-// ---------------------------------------------------------------- stored names
+// ---------------------------------------------------------------- names and unused corners
 
 TEST_CASE("bmd_open_bounds: names that fill their stored field load NUL-terminated")
 {
@@ -842,6 +843,37 @@ TEST_CASE("bmd_open_bounds: names that fill their stored field load NUL-terminat
         CHECK(text(texture, NameSize) == spec.meshes[0].textureName.substr(0, NameSize - 1));
         const char* bone = model->Bones[0].Name;
         CHECK(text(bone, NameSize) == spec.bones[0].name.substr(0, NameSize - 1));
+    }
+}
+
+TEST_CASE("bmd_open_bounds: a face's unused fourth corner loads as index 0")
+{
+    constexpr std::size_t UnusedCorner = 3;
+    constexpr short Garbage = 0x7A7A;
+    const CraftedFolder folder;
+    ModelSpec spec;
+    for (Triangle_t2& face : spec.meshes[0].faces)
+    {
+        face.VertexIndex[UnusedCorner] = Garbage;
+        face.NormalIndex[UnusedCorner] = Garbage;
+        face.TexCoordIndex[UnusedCorner] = Garbage;
+    }
+    const std::vector<std::uint8_t> body = BuildBody(spec).bytes;
+    for (const std::uint8_t version : {Version10, Version12, Version14})
+    {
+        CAPTURE(VersionName(version));
+        auto model = std::make_unique<BMD>();
+        REQUIRE(folder.Open(std::string("unused_corner_v") + VersionName(version) + ".bmd",
+                            MakeFile(version, body), *model));
+        const Mesh_t& mesh = model->Meshs[0];
+        REQUIRE(mesh.NumTriangles == static_cast<short>(spec.meshes[0].faces.size()));
+        for (int j = 0; j < mesh.NumTriangles; ++j)
+        {
+            CAPTURE(j);
+            CHECK(mesh.Triangles[j].VertexIndex[UnusedCorner] == 0);
+            CHECK(mesh.Triangles[j].NormalIndex[UnusedCorner] == 0);
+            CHECK(mesh.Triangles[j].TexCoordIndex[UnusedCorner] == 0);
+        }
     }
 }
 

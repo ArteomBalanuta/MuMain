@@ -3894,6 +3894,15 @@ bool CheckFace(const Triangle_t& face, const Mesh_t& mesh, std::string& refusal)
     return true;
 }
 
+// A face stores a fourth corner it does not draw, and the collision test indexes the mesh's vertices by it.
+void ClearUnusedCorner(Triangle_t& face)
+{
+    static_assert(std::extent_v<decltype(Triangle_t::VertexIndex)> == FaceCorners + 1, "one corner is unused");
+    face.VertexIndex[FaceCorners] = 0;
+    face.NormalIndex[FaceCorners] = 0;
+    face.TexCoordIndex[FaceCorners] = 0;
+}
+
 // Faces are stored with light map coordinates; the model keeps the leading Triangle_t part of each.
 bool ReadFaces(BmdBodyReader& body, Mesh_t& mesh, std::string& refusal)
 {
@@ -3911,6 +3920,7 @@ bool ReadFaces(BmdBodyReader& body, Mesh_t& mesh, std::string& refusal)
         {
             return false;
         }
+        ClearUnusedCorner(mesh.Triangles[j]);
     }
     return true;
 }
