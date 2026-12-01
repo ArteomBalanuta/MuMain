@@ -37,13 +37,22 @@ namespace
         return (static_cast<int>(action->KeyH) << 8) + action->KeyL;
     }
 
+    // The newest action seen for an entity key in this drain, and the connection it came on.
+    struct SeenAction
+    {
+        std::uint32_t Generation = 0;
+        int32_t ConnectionHandle = 0;
+    };
+
+    // Marks an action superseded only by a newer one for the same entity on the same connection. When another
+    // connection's action already holds the entity's slot, the packet stays live: a missed coalesce is harmless.
     std::size_t MarkSupersededActions(std::deque<std::unique_ptr<PacketInfo>>& packets)
     {
-        static std::array<std::uint32_t, EntityKeyCount> seenGenerations{};
+        static std::array<SeenAction, EntityKeyCount> seenActions{};
         static std::uint32_t generation = 0;
         if (++generation == 0)
         {
-            seenGenerations.fill(0);
+            seenActions.fill(SeenAction{});
             ++generation;
         }
 
@@ -56,14 +65,18 @@ namespace
                 continue;
             }
 
-            if (seenGenerations[entityKey] == generation)
+            SeenAction& seen = seenActions[entityKey];
+            if (seen.Generation != generation)
             {
-                (*packet)->Superseded = true;
-                ++coalescedCount;
+                seen = SeenAction{generation, (*packet)->ConnectionHandle};
                 continue;
             }
 
-            seenGenerations[entityKey] = generation;
+            if (seen.ConnectionHandle == (*packet)->ConnectionHandle)
+            {
+                (*packet)->Superseded = true;
+                ++coalescedCount;
+            }
         }
         return coalescedCount;
     }

@@ -1,5 +1,6 @@
 #include "doctest.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -123,4 +124,53 @@ TEST_CASE("A connection close reaches the client while a map load holds the pack
 
     s_loading = false;
     CHECK(DrainHeld() == std::vector<int>{3, 4});
+}
+
+namespace
+{
+// C1 0x18 action with OpenMU's basic monster attack animation (120): the queue keeps only the newest per entity.
+constexpr std::uint8_t ActionPacketSize = 9;
+constexpr std::uint8_t MonsterAttackAnimation = 120;
+
+std::vector<int> s_drainedActions;
+
+void PushAction(std::int32_t connectionHandle, std::uint8_t entityKey, std::uint8_t marker)
+{
+    auto packet = std::make_unique<PacketInfo>();
+    packet->ReceiveBuffer = std::make_unique<std::uint8_t[]>(ActionPacketSize);
+    const std::uint8_t bytes[ActionPacketSize] = {0xC1, ActionPacketSize, 0x18, 0, entityKey, 0, MonsterAttackAnimation,
+                                                  0, marker};
+    std::copy(bytes, bytes + ActionPacketSize, packet->ReceiveBuffer.get());
+    packet->ConnectionHandle = connectionHandle;
+    packet->Size = ActionPacketSize;
+    IncomingPacketQueue::Instance().Push(std::move(packet));
+}
+
+void RecordAction(const PacketInfo* entry)
+{
+    s_drainedActions.push_back(entry->ReceiveBuffer[ActionPacketSize - 1]);
+}
+
+std::vector<int> DrainActions()
+{
+    s_drainedActions.clear();
+    IncomingPacketQueue::Instance().DrainTo(&RecordAction);
+    return s_drainedActions;
+}
+} // namespace
+
+TEST_CASE("An entity's newer action on another connection leaves the older one live [network]")
+{
+    Drain();
+    PushAction(1, 42, 1);
+    PushAction(2, 42, 2);
+    CHECK(DrainActions() == std::vector<int>{1, 2});
+}
+
+TEST_CASE("An entity's newer action on the same connection supersedes the older one [network]")
+{
+    Drain();
+    PushAction(1, 42, 1);
+    PushAction(1, 42, 2);
+    CHECK(DrainActions() == std::vector<int>{2});
 }
