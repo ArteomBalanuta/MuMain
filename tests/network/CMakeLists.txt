@@ -327,3 +327,23 @@ mu_add_test(
         ${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp
     LINK_LIBS MuClient
 )
+
+# Game-server packets shorter than their header or their declared contents are dropped before they are read.
+mu_add_test(
+    NAME packet_bounds_tests
+    SOURCES
+        test_packet_bounds.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp
+    LINK_LIBS
+        MuClient
+)
+
+# Chat-room packets go through the incoming packet queue to the main thread, and short ones are dropped.
+mu_add_test(
+    NAME chat_room_packets_tests
+    SOURCES
+        test_chat_room_packets.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp
+    LINK_LIBS
+        MuClient
+)

@@ -38,3 +38,13 @@ mu_add_test(
         MuClient
         mu_test_effect_data
 )
+
+# Sprites made in a frame fill the storage in order, and one past its capacity is reported.
+mu_add_test(
+    NAME sprite_storage_tests
+    SOURCES
+        test_sprite_storage.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp
+    LINK_LIBS
+        MuClient
+)

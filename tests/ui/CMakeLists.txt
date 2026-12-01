@@ -436,3 +436,13 @@ mu_add_test(
         ${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp
     LINK_LIBS MuClient mu_test_rml_layout_fixture
 )
+
+# Each guild mark keeps a texture of its own (Guild/GuildMarkTexture).
+mu_add_test(
+    NAME guild_mark_texture_tests
+    SOURCES
+        test_guild_mark_texture.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp
+    LINK_LIBS
+        MuClient
+)
