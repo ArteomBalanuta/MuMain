@@ -1003,16 +1003,14 @@ int	getTargetCharacterKey(CHARACTER* c, int selected)
             return sc->Key;
         }
 
-        if ((wcscmp(GuildMark[Hero->GuildMarkIndex].GuildName, GuildMark[c->GuildMarkIndex].GuildName) == 0) ||
-            g_pPartyManager->IsPartyMember(SelectedCharacter))
+        // A guild test stood here, but it compared the hero's guild with itself (c is Hero), so it always matched
+        // (and read GuildMark[-1] for a hero without a guild): everyone else here is targeted with Ctrl only.
+        if (Core::Input::IsKeyDown(VK_CONTROL))
         {
-            if (Core::Input::IsKeyDown(VK_CONTROL))
-            {
-                return sc->Key;
-            }
-
-            return -1;
+            return sc->Key;
         }
+
+        return -1;
     }
 
     if ((sc->PK >= PVP_MURDERER2 && sc->Object.Kind == KIND_PLAYER) || (Core::Input::IsKeyDown(VK_CONTROL) && sc != Hero))

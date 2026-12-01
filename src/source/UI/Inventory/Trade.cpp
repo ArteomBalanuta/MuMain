@@ -16,6 +16,7 @@
 #include "GameLogic/Items/CComGem.h"
 #include "Audio/DSPlaySound.h"
 #include "GameLogic/Items/TradeRestrictions.h"
+#include "Guild/GuildMarkTexture.h"
 
 // RmlUi migration -- see this class's header comment.
 #include "Render/RmlUi/RmlUiRuntime.h"
@@ -361,8 +362,8 @@ void CTrade::RenderGuildMark()
             float scale = 1.f;
             if (!DrawnPanel(panel, scale))
                 return;
-            ::CreateGuildMark(i, false);
-            ::RenderBitmap(BITMAP_GUILD, panel.x + 15.f * scale, panel.y + 42.f * scale, 16.f * scale, 16.f * scale);
+            const int markBitmap = Guild::MarkTexture::Prepare(i, false);
+            ::RenderBitmap(markBitmap, panel.x + 15.f * scale, panel.y + 42.f * scale, 16.f * scale, 16.f * scale);
             break;
         }
     }
