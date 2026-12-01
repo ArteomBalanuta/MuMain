@@ -20,6 +20,7 @@
 #include "UI/Windows/LoginSceneUpdates.h"
 #include "UI/Core/WindowAccess.h"
 #include "UI/Social/SocialUpdates.h"
+#include "UI/Social/ChatRoomPacketRoute.h"
 #include <memory>
 #include <vector>
 #include "Guild/GuildCache.h"
@@ -14983,6 +14984,11 @@ void ProcessPacketCallback(const PacketInfo* Packet)
     if (Packet->Event != Network::ConnectionEvent::None)
     {
         Connection::ApplyQueuedEvent(Packet->ConnectionHandle, Packet->Event);
+        return;
+    }
+
+    if (UI::Social::ChatRoomPackets::DispatchQueued(*Packet))
+    {
         return;
     }
 
