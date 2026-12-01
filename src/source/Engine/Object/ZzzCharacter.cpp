@@ -12848,6 +12848,9 @@ CHARACTER* CreateCharacter(int Key, int Type, unsigned char PositionX, unsigned 
             DeleteCloth(c, o);
             DeleteParts(c);
             DeleteCharacterCompanions(c);
+            // The slot's last character may have left this frame, before any effect saw it go: its effects end here
+            // rather than follow the new one.
+            GameLogic::Monsters::Setup::RemoveEffectsOf(*o);
             ResetSlotLeftovers(*c);
             CreateCharacterPointer(c, Type, PositionX, PositionY, Rotation);
             g_CharacterClearBuff(o);
