@@ -3810,10 +3810,24 @@ bool CheckIndex(const char* what, int index, int first, int end, std::string& re
     return false;
 }
 
-// The name and counts at the head of a body. The renderer's tables hold MAX_MESH meshes and MAX_BONES bones.
-bool ReadModelCounts(BmdBodyReader& body, char* name, ModelCounts& counts, std::string& refusal)
+// A name stored in StoredSize bytes that need not hold a NUL, read as the C string the client takes names for: a field
+// larger than the stored bytes keeps all of them, one of the same size keeps all but its last byte.
+template <std::size_t StoredSize, std::size_t FieldSize> bool ReadName(BmdBodyReader& body, char (&field)[FieldSize])
 {
-    if (!body.ReadBytes(name, ModelNameSize) || !body.Read(counts.meshes) || !body.Read(counts.bones) ||
+    static_assert(StoredSize <= FieldSize, "a stored name fits its field");
+    constexpr std::size_t End = StoredSize < FieldSize ? StoredSize : FieldSize - 1;
+    if (!body.ReadBytes(field, StoredSize))
+    {
+        return false;
+    }
+    field[End] = '\0';
+    return true;
+}
+
+// The name and counts at the head of a body. The renderer's tables hold MAX_MESH meshes and MAX_BONES bones.
+bool ReadModelCounts(BmdBodyReader& body, decltype(BMD::Name)& name, ModelCounts& counts, std::string& refusal)
+{
+    if (!ReadName<ModelNameSize>(body, name) || !body.Read(counts.meshes) || !body.Read(counts.bones) ||
         !body.Read(counts.actions))
     {
         refusal = "the body ends before its counts";
@@ -3940,7 +3954,7 @@ bool ReadMesh(BmdBodyReader& body, BMD& model, int index, std::string& refusal)
     {
         return false;
     }
-    if (!body.ReadBytes(model.Textures[index].FileName, TextureNameSize))
+    if (!ReadName<TextureNameSize>(body, model.Textures[index].FileName))
     {
         refusal = "the body ends in its texture name";
         return false;
@@ -4013,7 +4027,7 @@ bool ReadBone(BmdBodyReader& body, BMD& model, Bone_t& bone, std::string& refusa
     {
         return true;
     }
-    if (!body.ReadBytes(bone.Name, BoneNameSize) || !body.Read(bone.Parent))
+    if (!ReadName<BoneNameSize>(body, bone.Name) || !body.Read(bone.Parent))
     {
         refusal = "the body ends in its name";
         return false;
