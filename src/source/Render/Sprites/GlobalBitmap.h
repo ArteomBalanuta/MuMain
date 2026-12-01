@@ -7,8 +7,10 @@
 #include <map>
 #include <optional>
 #include <memory>
+#include <set>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include <setjmp.h>
 #include <cstdint>
@@ -62,6 +64,9 @@ public:
     // get a mip chain; sdlSampler stays the Classic sampler either way.
     bool worldTexture = false;
     bool wrapRepeat = false;
+    // Loaded with a filter other than GL_NEAREST. With wrapRepeat, the sampler a load by file name
+    // must ask for to share the bitmap.
+    bool linearFilter = false;
     std::uint8_t mipLevels = 1;
     // Upscaled art: the uploaded texture is this times Width x Height, always
     // mipmapped and sampled through the shared anisotropic samplers.
@@ -143,6 +148,8 @@ class CGlobalBitmap
     using type_index_list = std::list<GLuint>;
 
     type_bitmap_map	m_mapBitmap;
+    // The indices in m_mapBitmap by file name as wcsicmp compares it, the lowest first.
+    std::unordered_map<std::wstring, std::set<GLuint>> m_indicesByName;
 #ifdef _EDITOR
     std::map<GLuint, int> m_loadWorlds;
 #endif
@@ -228,7 +235,7 @@ public:
     BITMAP_t* FindTexture(GLuint uiBitmapIndex);
     BITMAP_t* FindTexture(const std::wstring& filename);
     // The textures of the files, at their places in `filenames` (nullptr: none has the file), found as FindTexture
-    // finds one, the lowest index of a file first: in one pass over the textures for all of them.
+    // finds one, the lowest index of a file first, committing the pending loads of all of them in one pass.
     std::vector<BITMAP_t*> FindTextures(std::span<const std::wstring> filenames);
     BITMAP_t* FindTextureByName(const std::wstring& name);
 #ifdef _EDITOR
@@ -287,6 +294,14 @@ public:
 protected:
     GLuint GenerateTextureIndex();
     GLuint FindAvailableTextureIndex(GLuint uiSeed);
+
+    // The loaded bitmap of the file that samples with this filter and wrap mode, the lowest index first.
+    BITMAP_t* FindTextureWithSampler(const std::wstring& filename, GLuint uiFilter, GLuint uiWrapMode);
+    // The loaded bitmap with the lowest index under a file name folded as wcsicmp compares it.
+    BITMAP_t* FindTextureByFoldedName(const std::wstring& folded);
+    // Keep m_indicesByName in step with m_mapBitmap.
+    void AddToNameIndex(const BITMAP_t& bitmap);
+    void RemoveFromNameIndex(const BITMAP_t& bitmap);
 
     // Uploads the RGBA8 pixels of a bitmap (Components 4: they have alpha) and adds
     // it under its BitmapIndex; the bitmap keeps its pixels.
