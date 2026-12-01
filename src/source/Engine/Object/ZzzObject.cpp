@@ -633,10 +633,10 @@ bool DrawBodyByCode(const OBJECT* o, DrawLook& look, BMD* b)
         b->RenderMesh(0, RENDER_TEXTURE, look.alpha, look.blendMesh, look.blendMeshLight, look.blendMeshU,
                       look.blendMeshV);
         b->EndRender();
-        auto* pSideHair = new CSideHair;
-        pSideHair->Create(VertexTransform, b, o);
-        pSideHair->Render(VertexTransform, LightTransform);
-        pSideHair->Destroy();
+        CSideHair sideHair;
+        sideHair.Create(VertexTransform, b, o);
+        sideHair.Render(VertexTransform, LightTransform);
+        sideHair.Destroy();
     }
     else if (o->Type == MODEL_QUEEN_RAINER)
     {
