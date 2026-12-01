@@ -295,8 +295,10 @@ protected:
     GLuint GenerateTextureIndex();
     GLuint FindAvailableTextureIndex(GLuint uiSeed);
 
-    // The loaded bitmap of the file that samples with this filter and wrap mode, the lowest index first.
-    BITMAP_t* FindTextureWithSampler(const std::wstring& filename, GLuint uiFilter, GLuint uiWrapMode);
+    // The loaded bitmap of the file that a load by file name with this filter and wrap mode shares: one that samples
+    // with them, the lowest index first, else the one in a fixed slot (a role texture such as BITMAP_HAIR) whatever
+    // its sampler.
+    BITMAP_t* FindSharedTexture(const std::wstring& filename, GLuint uiFilter, GLuint uiWrapMode);
     // The loaded bitmap with the lowest index under a file name folded as wcsicmp compares it.
     BITMAP_t* FindTextureByFoldedName(const std::wstring& folded);
     // Keep m_indicesByName in step with m_mapBitmap.
