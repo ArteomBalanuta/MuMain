@@ -848,6 +848,14 @@ int TakeReferenceFrameSteps(float& referenceFrames, float frameFactor)
     return steps;
 }
 
+int TakeWholeMilliseconds(double& carriedMs, double frameMs)
+{
+    carriedMs += frameMs;
+    const int wholeMs = static_cast<int>(carriedMs);
+    carriedMs -= static_cast<double>(wholeMs);
+    return wholeMs;
+}
+
 bool rand_fps_check(int reference_frames)
 {
     return Random::FpsCheck(reference_frames, static_cast<double>(FPS_ANIMATION_FACTOR));
@@ -890,6 +898,7 @@ void CalcFPS()
 
     if (SceneFlag == MAIN_SCENE)
     {
-        gSkillManager.CalcSkillDelay(static_cast<int>(differenceMs));
+        static double skillDelayCarryMs = 0.0;
+        gSkillManager.CalcSkillDelay(TakeWholeMilliseconds(skillDelayCarryMs, differenceMs));
     }
 }
