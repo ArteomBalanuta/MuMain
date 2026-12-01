@@ -32,9 +32,12 @@
 #include "Render/Text/TextWrap.h"
 #include "Core/Input/ImeInput.h"
 #include "Core/Utilities/Log/MuLogger.h"
+#include "Network/IncomingPacketQueue.h"
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 
 extern int	 g_iChatInputType;
 extern DWORD g_dwActiveUIID;
@@ -828,6 +831,8 @@ constexpr int MinChatRoomPacketSize = 4;
 // A chat text's header, index and message length, before its message.
 constexpr int ChatTextHeaderSize = static_cast<int>(offsetof(FS_CHAT_TEXT, Msg));
 
+ChatRoomTranslationObserver s_translationObserver = nullptr;
+
 template <typename Message> bool Holds(int size)
 {
     return size >= static_cast<int>(sizeof(Message));
@@ -987,8 +992,16 @@ bool ReceiveChatRoomNoticeText(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, in
     return true;
 }
 
+void SetChatRoomTranslationObserverForTest(ChatRoomTranslationObserver observer)
+{
+    s_translationObserver = observer;
+}
+
 void TranslateChattingProtocol(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size)
 {
+    if (s_translationObserver != nullptr)
+        s_translationObserver(dwWindowUIID, ReceiveBuffer, Size);
+
     if (Size < MinChatRoomPacketSize)
     {
         return;
@@ -1023,20 +1036,36 @@ void TranslateChattingProtocol(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, in
 
 void CUIChatWindow::HandlePacketS(int32_t handle, const BYTE* ReceiveBuffer, int32_t Size)
 {
-    // find() was dereferenced unguarded. The Connection registers this callback from its own
-    // constructor, before ConnectToChatServer() below records the handle, so a packet arriving in
-    // that window read end() -- and so did one arriving for a room already closed.
-    DWORD windowUiid = 0;
-    {
-        const std::lock_guard lock(ConnectionHandleToWindowUuidMutex);
-        const auto found = ConnectionHandleToWindowUuid.find(handle);
-        if (found != ConnectionHandleToWindowUuid.end())
-            windowUiid = found->second;
-    }
-
-    if (windowUiid == 0)
+    // Only the copy: the buffer belongs to the managed receive loop, and the windows, dialogs and logs a packet
+    // changes belong to the main thread, which translates it when it drains the queue.
+    if (ReceiveBuffer == nullptr || Size <= 0)
         return;
-    TranslateChattingProtocol(windowUiid, ReceiveBuffer, Size);
+
+    auto packet = std::make_unique<PacketInfo>();
+    packet->ReceiveBuffer = std::make_unique<std::uint8_t[]>(Size);
+    std::copy_n(ReceiveBuffer, Size, packet->ReceiveBuffer.get());
+    packet->ConnectionHandle = handle;
+    packet->Size = Size;
+    Network::IncomingPacketQueue::Instance().Push(std::move(packet));
+}
+
+DWORD CUIChatWindow::FindRoomWindow(int32_t connectionHandle)
+{
+    const std::lock_guard lock(ConnectionHandleToWindowUuidMutex);
+    const auto found = ConnectionHandleToWindowUuid.find(connectionHandle);
+    return found != ConnectionHandleToWindowUuid.end() ? found->second : 0;
+}
+
+void CUIChatWindow::BindConnection(int32_t connectionHandle, DWORD windowUiid)
+{
+    const std::lock_guard lock(ConnectionHandleToWindowUuidMutex);
+    ConnectionHandleToWindowUuid[connectionHandle] = windowUiid;
+}
+
+void CUIChatWindow::UnbindWindow(DWORD windowUiid)
+{
+    const std::lock_guard lock(ConnectionHandleToWindowUuidMutex);
+    std::erase_if(ConnectionHandleToWindowUuid, [windowUiid](const auto& entry) { return entry.second == windowUiid; });
 }
 
 void CUIChatWindow::ConnectToChatServer(const wchar_t* pszIP, DWORD dwRoomNumber, DWORD dwTicket)
@@ -1052,10 +1081,8 @@ void CUIChatWindow::ConnectToChatServer(const wchar_t* pszIP, DWORD dwRoomNumber
         return;
     }
 
-    {
-        const std::lock_guard lock(ConnectionHandleToWindowUuidMutex);
-        ConnectionHandleToWindowUuid[_connection->GetHandle()] = this->GetUIID();
-    }
+    // On the main thread, like the queue's drain: a packet the connection queued before this is looked up after it.
+    BindConnection(_connection->GetHandle(), GetUIID());
     _connection->ToChatServer()->SendAuthenticateExt(dwRoomNumber, dwTicket);
 }
 
@@ -1070,13 +1097,8 @@ void CUIChatWindow::DisconnectToChatServer()
         }
 
         // Before the connection goes: this entry used to outlive the window, so a late packet on
-        // the handle still resolved to the UIID of a window that no longer exists. Erase by window,
-        // not by GetHandle(): the handle reads 0 once the server has closed the connection.
-        {
-            const std::lock_guard lock(ConnectionHandleToWindowUuidMutex);
-            std::erase_if(ConnectionHandleToWindowUuid,
-                          [uiid = GetUIID()](const auto& entry) { return entry.second == uiid; });
-        }
+        // the handle still resolved to the UIID of a window that no longer exists.
+        UnbindWindow(GetUIID());
 
         delete _connection;
         _connection = nullptr;
