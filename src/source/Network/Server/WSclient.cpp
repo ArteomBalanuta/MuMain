@@ -68,6 +68,7 @@
 #include "GameLogic/Pets/w_PetProcess.h"
 #include "Network/Server/CSMapServer.h"
 #include "Network/Server/IllusionTempleResult.h"
+#include "Network/Server/PacketBounds.h"
 #include "Network/Server/TransformViewportEntry.h"
 #include "GameLogic/NPCs/npcGateSwitch.h"
 #include "GameLogic/Items/CComGem.h"
@@ -798,8 +799,18 @@ void ReceiveChangePassword(const BYTE* ReceiveBuffer)
     }
 }
 
-void ReceiveCharacterListExtended(const BYTE* ReceiveBuffer)
+void ReceiveCharacterListExtended(std::span<const BYTE> Packet)
 {
+    // Checked before anything changes, so a list too short for its count leaves the old characters on screen.
+    const auto EntryCount = Network::PacketBounds::CharacterListEntryCount(Packet);
+    if (!EntryCount)
+    {
+        mu::log::Get("network")->warn("NET: Character list packet shorter than its characters dropped ({} bytes)",
+                                      Packet.size());
+        return;
+    }
+
+    const BYTE* ReceiveBuffer = Packet.data();
     InitGuildWar();
 
     // The server sends the allowed price types again when a character enters the game.
@@ -820,7 +831,7 @@ void ReceiveCharacterListExtended(const BYTE* ReceiveBuffer)
 #endif
 
     CharacterAttribute->IsVaultExtended = Data->IsVaultExtended;
-    for (int i = 0; i < Data->CharacterCount; i++)
+    for (int i = 0; i < *EntryCount; i++)
     {
         auto Data2 = (LPPRECEIVE_CHARACTER_LIST_EXTENDED)(ReceiveBuffer + Offset);
 
@@ -8810,9 +8821,16 @@ void ReceiveDevilSquareCountDown(const BYTE* ReceiveBuffer)
     }
 }
 
-void ReceiveDevilSquareRank(const BYTE* ReceiveBuffer)
+void ReceiveDevilSquareRank(std::span<const BYTE> ReceiveBuffer)
 {
-    auto Data = (LPPDEVILRANK)ReceiveBuffer;
+    if (!Network::PacketBounds::HoldsDevilSquareRanks(ReceiveBuffer))
+    {
+        mu::log::Get("network")->warn("NET: Devil Square rank packet shorter than its ranks dropped ({} bytes)",
+                                      ReceiveBuffer.size());
+        return;
+    }
+
+    auto Data = (LPPDEVILRANK)ReceiveBuffer.data();
     matchEvent::SetMatchResult(Data->m_Count, Data->m_MyRank, (MatchResult*)&Data->m_byRank, Data->m_MyRank);
 }
 
@@ -13572,7 +13590,7 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         switch (subcode)
         {
         case 0x00: // receive characters list
-            ReceiveCharacterListExtended(ReceiveBuffer);
+            ReceiveCharacterListExtended(received_span);
             break;
         case 0x01: // receive create character
             ReceiveCreateCharacter(ReceiveBuffer);
@@ -14061,7 +14079,7 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         ReceiveDevilSquareCountDown(ReceiveBuffer);
         break;
     case 0x93:
-        ReceiveDevilSquareRank(ReceiveBuffer);
+        ReceiveDevilSquareRank(received_span);
         break;
     case 0x9A:
         ReceiveMoveToEventMatchResult(ReceiveBuffer);
@@ -14989,6 +15007,14 @@ void ProcessPacketCallback(const PacketInfo* Packet)
 
     if (UI::Social::ChatRoomPackets::DispatchQueued(*Packet))
     {
+        return;
+    }
+
+    const auto ReceivedSize = static_cast<std::size_t>(std::max(Packet->Size, 0));
+    if (!Network::PacketBounds::HasHeadCode(std::span<const BYTE>(Packet->ReceiveBuffer.get(), ReceivedSize)))
+    {
+        mu::log::Get("network")->warn("NET: Packet shorter than its header dropped, handle={}, bytes={}",
+                                      Packet->ConnectionHandle, Packet->Size);
         return;
     }
 
