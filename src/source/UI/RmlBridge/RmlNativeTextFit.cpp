@@ -1,16 +1,15 @@
 #include "stdafx.h"
 #include "RmlNativeTextFit.h"
+#include "RmlClassTracker.h"
 #include "RmlTheme.h"
 #include "UI/Scaling/UITransform.h"
 
 #include <RmlUi/Core/ComputedValues.h>
-#include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/ElementText.h>
 #include <RmlUi/Core/FontEngineInterface.h>
-#include <RmlUi/Core/Plugin.h>
 #include <RmlUi/Core/Property.h>
 #include <RmlUi/Core/TextShapingContext.h>
 #include <RmlUi/Core/Utilities.h>
@@ -21,7 +20,6 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
-#include <vector>
 
 namespace UI::RmlBridge
 {
@@ -298,103 +296,45 @@ bool FitTextElement(Rml::Element* element)
     return scale != inputs->previousScale;
 }
 
-// Returns whether any native-fit font-size under `element` changed; skips hidden subtrees. A
-// text-fit element is fitted from the tracker instead, also when it carries both classes.
-bool FitNativeSubtree(Rml::Element* element)
+// Never destroyed: Rml::Shutdown() may still notify them at exit.
+RmlClassTracker& TextFitElements()
 {
-    if (element->GetComputedValues().display() == Rml::Style::Display::None)
-        return false;
-
-    bool changed =
-        element->IsClassSet(kNativeFitClass) && !element->IsClassSet(kTextFitClass) && FitNativeElement(element);
-    for (int i = 0; i < element->GetNumChildren(); ++i)
-        changed |= FitNativeSubtree(element->GetChild(i));
-    return changed;
-}
-
-void CollectTextFit(Rml::Element* element, std::unordered_set<Rml::Element*>& found)
-{
-    if (element->IsClassSet(kTextFitClass))
-        found.insert(element);
-    for (int i = 0; i < element->GetNumChildren(); ++i)
-        CollectTextFit(element->GetChild(i), found);
-}
-
-// Keeps the text-fit elements, so the per-frame pass visits them and not every element of every
-// document. RmlUi sets an element's classes after creating it, so a new element waits until the
-// next pass checks its class; a class added later than its first frame is not seen.
-class TextFitTracker final : public Rml::Plugin
-{
-public:
-    // The current text-fit elements. The first call after Rml::Initialise() walks the existing
-    // documents once and starts following element creation.
-    std::vector<Rml::Element*> Elements()
-    {
-        if (!m_Following)
-            Follow();
-        for (const auto& created : m_Created)
-        {
-            if (created && created->IsClassSet(kTextFitClass))
-                m_TextFit.insert(created.get());
-        }
-        m_Created.clear();
-        return {m_TextFit.begin(), m_TextFit.end()};
-    }
-
-    int GetEventClasses() override
-    {
-        return EVT_BASIC | EVT_ELEMENT;
-    }
-    void OnElementCreate(Rml::Element* element) override
-    {
-        m_Created.push_back(element->GetObserverPtr());
-    }
-    void OnElementDestroy(Rml::Element* element) override
-    {
-        m_TextFit.erase(element);
-    }
-    void OnShutdown() override
-    {
-        m_Created.clear();
-        m_TextFit.clear();
-        m_Following = false;
-    }
-
-private:
-    void Follow()
-    {
-        m_Following = true;
-        m_TextFit.clear();
-        for (int i = 0; i < Rml::GetNumContexts(); ++i)
-        {
-            Rml::Context* context = Rml::GetContext(i);
-            for (int j = 0; j < context->GetNumDocuments(); ++j)
-                CollectTextFit(context->GetDocument(j), m_TextFit);
-        }
-        Rml::RegisterPlugin(this);
-    }
-
-    std::vector<Rml::ObserverPtr<Rml::Element>> m_Created;
-    std::unordered_set<Rml::Element*> m_TextFit;
-    bool m_Following = false;
-};
-
-// Never destroyed: Rml::Shutdown() may still notify it at exit.
-TextFitTracker& Tracker()
-{
-    static auto* tracker = new TextFitTracker();
+    static auto* tracker = new RmlClassTracker(kTextFitClass);
     return *tracker;
 }
 
-// Whether the element and all its ancestors take part in layout.
-bool IsDisplayed(Rml::Element* element)
+RmlClassTracker& NativeFitElements()
 {
-    for (; element != nullptr; element = element->GetParentNode())
+    static auto* tracker = new RmlClassTracker(kNativeFitClass);
+    return *tracker;
+}
+
+// Fits the shown text-fit elements; adds the documents whose layout changed to `changed`.
+void FitTextElements(Rml::Context* context, std::unordered_set<Rml::ElementDocument*>& changed)
+{
+    RmlClassTracker& tracker = TextFitElements();
+    for (Rml::Element* element : tracker.Elements())
     {
-        if (element->GetComputedValues().display() == Rml::Style::Display::None)
-            return false;
+        Rml::ElementDocument* document = tracker.ShownDocument(element, context);
+        if (document != nullptr && FitTextElement(element))
+            changed.insert(document);
     }
-    return true;
+}
+
+// Fits the shown native-fit elements; one that is also text-fit is fitted as text-fit instead. The
+// tracker takes in new elements every frame, also under a theme without NativeTextSize.
+void FitNativeElements(Rml::Context* context, std::unordered_set<Rml::ElementDocument*>& changed)
+{
+    RmlClassTracker& tracker = NativeFitElements();
+    const auto& elements = tracker.Elements();
+    if (!ThemeUsesNativeTextSize())
+        return;
+    for (Rml::Element* element : elements)
+    {
+        Rml::ElementDocument* document = tracker.ShownDocument(element, context);
+        if (document != nullptr && !element->IsClassSet(kTextFitClass) && FitNativeElement(element))
+            changed.insert(document);
+    }
 }
 
 void ForgetRemovedElements()
@@ -409,25 +349,8 @@ void FitNativeTextToBoxes(Rml::Context* context)
         return;
 
     std::unordered_set<Rml::ElementDocument*> changed;
-    for (Rml::Element* element : Tracker().Elements())
-    {
-        Rml::ElementDocument* document = element->GetOwnerDocument();
-        if (element->GetContext() != context || document == nullptr || !document->IsVisible() ||
-            !element->IsClassSet(kTextFitClass) || !IsDisplayed(element))
-            continue;
-        if (FitTextElement(element))
-            changed.insert(document);
-    }
-
-    if (ThemeUsesNativeTextSize())
-    {
-        for (int i = 0; i < context->GetNumDocuments(); ++i)
-        {
-            Rml::ElementDocument* document = context->GetDocument(i);
-            if (document->IsVisible() && FitNativeSubtree(document))
-                changed.insert(document);
-        }
-    }
+    FitTextElements(context, changed);
+    FitNativeElements(context, changed);
     for (Rml::ElementDocument* document : changed)
         document->UpdateDocument();
     ForgetRemovedElements();
