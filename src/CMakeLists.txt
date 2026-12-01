@@ -509,6 +509,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND MU_LINK_SDL_PLATFORM_BACKENDS)
   target_link_libraries(Main PRIVATE "$<LINK_LIBRARY:MuNoAsNeeded,Vulkan::Vulkan>")
 endif()
 
+# Declared before the Release link options read it; see the dead-symbol report below.
+option(MU_REPORT_DEAD_SYMBOLS "Link with /OPT:REF + /MAP to expose unreferenced functions" OFF)
+
 if (MSVC)
   # Pairs with MuClient's /Z7 above: link the embedded debug info into
   # Main.pdb so a Release crash dump can be symbolized (see there for why).
@@ -547,7 +550,6 @@ endif()
 # Reads as evidence only at COMDAT granularity: a function reachable solely
 # through a vtable slot still counts as referenced, so a discarded symbol is
 # proof of death while a surviving one is not proof of life.
-option(MU_REPORT_DEAD_SYMBOLS "Link with /OPT:REF + /MAP to expose unreferenced functions" OFF)
 if (MSVC AND MU_REPORT_DEAD_SYMBOLS)
   target_link_options(Main PRIVATE
     /INCREMENTAL:NO
