@@ -43,6 +43,8 @@ public:
     const CameraConfig& GetConfig() const override { return m_Config; }
     void SetConfig(const CameraConfig& config) override;
     const Frustum& GetFrustum() const override { return m_Frustum; }
+    // Whether the camera moved, turned, or changed its ViewFar or aspect ratio since the frustum was last built.
+    bool NeedsFrustumUpdate() const;
 
     bool ShouldCullObject(const vec3_t position, float radius) const override
     {
@@ -99,7 +101,6 @@ private:
     void UpdateCameraDistance();
     void SetCameraFOV();
     void UpdateFrustum();  // Phase 1: Rebuild frustum from current state
-    bool NeedsFrustumUpdate() const;  // Phase 5: Check if frustum needs rebuild
 
     // ResetForScene helpers: each loads the scene-specific config and initial transform.
     void ApplyConfigToState();   // Apply m_Config to m_State (FOV/ViewFar/TopView)

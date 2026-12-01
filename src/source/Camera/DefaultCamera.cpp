@@ -917,7 +917,9 @@ void DefaultCamera::UpdateFrustum()
     // Phase 5: Cache current state for next frame's comparison
     VectorCopy(m_State.Position, m_FrustumCache.Position);
     VectorCopy(m_State.Angle, m_FrustumCache.Angle);
-    m_FrustumCache.ViewFar = effectiveFarPlane;
+    // The cache holds the zoom-adjusted ViewFar that NeedsFrustumUpdate compares, not the far plane the frustum is
+    // built from, so a still camera at any zoom level keeps its frustum.
+    m_FrustumCache.ViewFar = m_State.ViewFar;
     m_FrustumCache.AspectRatio = aspectRatio;
 
 #ifdef _EDITOR
