@@ -17,9 +17,9 @@ bool HoldsEntries(std::span<const BYTE> packet, std::size_t headerSize, std::siz
 {
     return packet.size() >= headerSize && (packet.size() - headerSize) / entrySize >= count;
 }
-} // namespace
 
-bool HasHeadCode(std::span<const BYTE> packet)
+// Whether the packet holds the byte `bytesAfterHeadCode` bytes after its head code.
+bool HoldsByteAfterHeadCode(std::span<const BYTE> packet, std::size_t bytesAfterHeadCode)
 {
     if (packet.empty())
     {
@@ -29,7 +29,18 @@ bool HasHeadCode(std::span<const BYTE> packet)
     // C1 and C3 have a one-byte size, C2 and C4 a two-byte one.
     const bool shortHeader = packet[0] % 2 == 1;
     const std::size_t headCodeOffset = shortHeader ? ShortHeadCodeOffset : LongHeadCodeOffset;
-    return packet.size() > headCodeOffset;
+    return packet.size() > headCodeOffset + bytesAfterHeadCode;
+}
+} // namespace
+
+bool HasHeadCode(std::span<const BYTE> packet)
+{
+    return HoldsByteAfterHeadCode(packet, 0);
+}
+
+bool HasSubCode(std::span<const BYTE> packet)
+{
+    return HoldsByteAfterHeadCode(packet, 1);
 }
 
 std::optional<int> CharacterListEntryCount(std::span<const BYTE> packet)

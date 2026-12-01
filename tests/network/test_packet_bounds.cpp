@@ -238,6 +238,29 @@ TEST_CASE("A head code is at byte 2 of C1/C3 packets and byte 3 of C2/C4 packets
     CHECK_FALSE(HasHeadCode({}));
 }
 
+TEST_CASE("A subcode is at byte 3 of C1/C3 packets and byte 4 of C2/C4 packets [network][packet_bounds]")
+{
+    using Network::PacketBounds::HasSubCode;
+    constexpr BYTE AnySubCode = 0x01;
+    for (const BYTE header : {BYTE{0xC1}, BYTE{0xC3}})
+    {
+        CAPTURE(static_cast<int>(header));
+        const BYTE packet[] = {header, 4, AnyHeadCode, AnySubCode};
+        CHECK_FALSE(HasSubCode(std::span(packet, 1)));
+        CHECK_FALSE(HasSubCode(std::span(packet, 3)));
+        CHECK(HasSubCode(std::span(packet, 4)));
+    }
+    for (const BYTE header : {BYTE{0xC2}, BYTE{0xC4}})
+    {
+        CAPTURE(static_cast<int>(header));
+        const BYTE packet[] = {header, 0, 5, AnyHeadCode, AnySubCode};
+        CHECK_FALSE(HasSubCode(std::span(packet, 1)));
+        CHECK_FALSE(HasSubCode(std::span(packet, 4)));
+        CHECK(HasSubCode(std::span(packet, 5)));
+    }
+    CHECK_FALSE(HasSubCode({}));
+}
+
 TEST_CASE("A character list shorter than its count changes nothing [network][packet_bounds]")
 {
     CharacterListScope scope;
