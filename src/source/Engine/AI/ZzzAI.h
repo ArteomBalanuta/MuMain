@@ -12,6 +12,9 @@ constexpr double REFERENCE_FPS = 25.0;
 
 // Adds a frame's share of a reference frame and takes out the whole reference frames it completes.
 int TakeReferenceFrameSteps(float& referenceFrames, float frameFactor);
+// Adds a frame's milliseconds to `carriedMs` and takes out the whole milliseconds, keeping the fraction for the next
+// frame: the skill delays count whole milliseconds, and dropping each frame's fraction would make them run long.
+int TakeWholeMilliseconds(double& carriedMs, double frameMs);
 
 int CalcAngle(float PositionX, float PositionY, float TargetX, float TargetY);
 float CreateAngle(float x1, float y1, float x2, float y2);
