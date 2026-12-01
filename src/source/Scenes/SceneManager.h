@@ -110,6 +110,19 @@ public:
 extern FrameTimingState g_frameTiming;
 
 //=============================================================================
+// Water texture animation
+//=============================================================================
+
+// The water cycles through this many textures, one step per reference frame (REFERENCE_FPS).
+constexpr int WaterTextureCount = 32;
+
+// The whole water texture steps due at `now` (milliseconds) since `lastChange`, which moves forward by exactly those
+// steps: the remainder counts toward the next step, so the water keeps the reference rate at any frame rate.
+int TakeWaterTextureSteps(double now, double& lastChange);
+// The water texture `steps` after `texture`, wrapping at WaterTextureCount.
+int AdvanceWaterTexture(int texture, int steps);
+
+//=============================================================================
 // Scene orchestration
 //=============================================================================
 
