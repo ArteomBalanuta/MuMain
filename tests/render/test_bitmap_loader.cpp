@@ -8,9 +8,11 @@
 #include <doctest.h>
 #include <turbojpeg.h>
 #include <SDL3/SDL_gpu.h>
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cwctype>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -750,4 +752,147 @@ TEST_CASE("a load batch commits older loads instead of holding every decoded fil
     CHECK(record.calls == files);
     CHECK(bitmaps.GetNumberOfTexture() == files);
     bitmaps.UnloadAllImages();
+}
+
+namespace
+{
+std::wstring UpperCase(std::wstring text)
+{
+    std::transform(text.begin(), text.end(), text.begin(), [](wchar_t c) { return static_cast<wchar_t>(towupper(c)); });
+    return text;
+}
+} // namespace
+
+TEST_CASE("the same file with the same sampler shares its index and counts a reference")
+{
+    record = {};
+    const FixtureFolder fixture("reuse_same");
+    const auto& dir = fixture.path;
+    WriteTga(dir / "leaf.OZT");
+    CGlobalBitmap bitmaps;
+    const auto file = (dir / "leaf.tga").wstring();
+
+    const GLuint sharp = bitmaps.LoadImage(file);
+    const GLuint smooth = bitmaps.LoadImage(file, GL_LINEAR, GL_REPEAT);
+    REQUIRE(sharp != BITMAP_UNKNOWN);
+    REQUIRE(smooth != BITMAP_UNKNOWN);
+    CHECK(bitmaps.LoadImage(UpperCase(file), GL_LINEAR, GL_REPEAT) == smooth);
+    CHECK(bitmaps.FindTexture(smooth)->Ref == 2);
+    CHECK(bitmaps.FindTexture(sharp)->Ref == 1);
+    CHECK(record.calls == 2);
+
+    // Each reference is unloaded from its own index.
+    bitmaps.UnloadImage(smooth);
+    REQUIRE(bitmaps.FindTexture(smooth) != nullptr);
+    bitmaps.UnloadImage(smooth);
+    CHECK(bitmaps.FindTexture(smooth) == nullptr);
+    CHECK(bitmaps.LoadImage(file) == sharp);
+    CHECK(bitmaps.FindTexture(sharp)->Ref == 2);
+    CHECK(record.calls == 2);
+
+    // A reference count that wrapped to zero still answers BITMAP_UNKNOWN, as before.
+    bitmaps.FindTexture(sharp)->Ref = 0;
+    CHECK(bitmaps.LoadImage(file) == BITMAP_UNKNOWN);
+    bitmaps.UnloadAllImages();
+}
+
+TEST_CASE("the same file with another filter or wrap mode gets its own index")
+{
+    record = {};
+    const FixtureFolder fixture("reuse_sampler");
+    const auto& dir = fixture.path;
+    WriteJpeg(dir / "wall.OZJ");
+    WriteTga(dir / "grass.OZT");
+    CGlobalBitmap bitmaps;
+    const auto file = (dir / "wall.jpg").wstring();
+
+    const GLuint clampNearest = bitmaps.LoadImage(file, GL_NEAREST, GL_CLAMP_TO_EDGE);
+    const GLuint clampLinear = bitmaps.LoadImage(file, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    const GLuint repeatNearest = bitmaps.LoadImage(file, GL_NEAREST, GL_REPEAT);
+    REQUIRE(clampNearest != BITMAP_UNKNOWN);
+    REQUIRE(clampLinear != BITMAP_UNKNOWN);
+    REQUIRE(repeatNearest != BITMAP_UNKNOWN);
+    CHECK(clampLinear != clampNearest);
+    CHECK(repeatNearest != clampNearest);
+    CHECK(repeatNearest != clampLinear);
+    CHECK(record.calls == 3);
+    CHECK(bitmaps.GetNumberOfTexture() == 3);
+    CHECK_FALSE(bitmaps.FindTexture(clampLinear)->wrapRepeat);
+    CHECK(bitmaps.FindTexture(repeatNearest)->wrapRepeat);
+
+    // Each one is shared by its own sampler only.
+    CHECK(bitmaps.LoadImage(file, GL_NEAREST, GL_REPEAT) == repeatNearest);
+    CHECK(bitmaps.FindTexture(repeatNearest)->Ref == 2);
+    CHECK(bitmaps.FindTexture(clampNearest)->Ref == 1);
+    CHECK(bitmaps.FindTexture(clampLinear)->Ref == 1);
+
+    // Queued loads in a batch are told apart the same way.
+    const auto grass = (dir / "grass.tga").wstring();
+    bitmaps.BeginLoadBatch(TestDecodeThreads);
+    const GLuint queued = bitmaps.LoadImage(grass, GL_LINEAR, GL_REPEAT);
+    REQUIRE(queued != BITMAP_UNKNOWN);
+    CHECK(bitmaps.LoadImage(grass, GL_LINEAR, GL_REPEAT) == queued);
+    const GLuint clamped = bitmaps.LoadImage(grass);
+    CHECK(clamped != BITMAP_UNKNOWN);
+    CHECK(clamped != queued);
+    bitmaps.EndLoadBatch();
+    CHECK(bitmaps.FindTexture(queued)->Ref == 2);
+    CHECK(bitmaps.GetNumberOfTexture() == 5);
+    bitmaps.UnloadAllImages();
+}
+
+TEST_CASE("a lookup by file name finds the bitmaps of every load path until they unload")
+{
+    record = {};
+    const FixtureFolder fixture("reuse_paths");
+    const auto& dir = fixture.path;
+    WriteTga(dir / "fixed.OZT");
+    WriteTga(dir / "other.OZT", PackShade);
+    CGlobalBitmap bitmaps;
+    constexpr std::uint32_t fixedId = 800u;
+    const auto fixedFile = (dir / "fixed.tga").wstring();
+    const auto otherFile = (dir / "other.tga").wstring();
+
+    // A numbered slot is found by its file in any case, and a load by name with its sampler shares it.
+    REQUIRE(bitmaps.LoadImage(fixedId, fixedFile));
+    CHECK(bitmaps.FindTexture(UpperCase(fixedFile)) == bitmaps.FindTexture(fixedId));
+    CHECK(bitmaps.LoadImage(fixedFile) == fixedId);
+    CHECK(bitmaps.FindTexture(fixedId)->Ref == 2);
+
+    // With another wrap mode the file gets an index of its own; the lookup keeps the lowest index.
+    const GLuint repeat = bitmaps.LoadImage(fixedFile, GL_NEAREST, GL_REPEAT);
+    REQUIRE(repeat != BITMAP_UNKNOWN);
+    CHECK(repeat != fixedId);
+    CHECK(bitmaps.FindTexture(fixedFile)->BitmapIndex == fixedId);
+
+    // Loading another file into the slot moves it to that file's name.
+    REQUIRE(bitmaps.LoadImage(fixedId, otherFile));
+    REQUIRE(bitmaps.FindTexture(fixedFile) != nullptr);
+    CHECK(bitmaps.FindTexture(fixedFile)->BitmapIndex == repeat);
+    REQUIRE(bitmaps.FindTexture(otherFile) != nullptr);
+    CHECK(bitmaps.FindTexture(otherFile)->BitmapIndex == fixedId);
+
+    // A model file's image is found by its name, and a load by that name shares it.
+    const std::wstring imageName = (dir / "model.glb#skin").wstring();
+    const std::vector<std::uint8_t> rgba(16, 200);
+    const GLuint image = bitmaps.LoadImagePixels(imageName, rgba, 2, 2, true);
+    REQUIRE(image != BITMAP_UNKNOWN);
+    REQUIRE(bitmaps.FindTexture(imageName) != nullptr);
+    CHECK(bitmaps.FindTexture(imageName)->BitmapIndex == image);
+    CHECK(bitmaps.LoadImage(imageName) == image);
+    CHECK(bitmaps.FindTexture(image)->Ref == 2);
+
+    const std::vector<std::wstring> names{UpperCase(otherFile), imageName, (dir / "missing.tga").wstring()};
+    const std::vector<BITMAP_t*> found = bitmaps.FindTextures(names);
+    REQUIRE(found.size() == 3);
+    CHECK(found[0] == bitmaps.FindTexture(fixedId));
+    CHECK(found[1] == bitmaps.FindTexture(image));
+    CHECK(found[2] == nullptr);
+
+    // Unloading takes a bitmap out of the lookup.
+    bitmaps.UnloadImage(repeat);
+    CHECK(bitmaps.FindTexture(fixedFile) == nullptr);
+    bitmaps.UnloadAllImages();
+    CHECK(bitmaps.FindTexture(otherFile) == nullptr);
+    CHECK(bitmaps.FindTexture(imageName) == nullptr);
 }
