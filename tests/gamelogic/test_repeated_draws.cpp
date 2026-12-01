@@ -32,6 +32,7 @@ extern unsigned int WindowWidth;
 extern unsigned int WindowHeight;
 extern double WorldTime;
 extern float FPS_ANIMATION_FACTOR;
+extern int REFERENCE_FRAME_STEP;
 extern unsigned char TerrainMappingLayer1[];
 extern float TerrainMappingAlpha[];
 
@@ -533,8 +534,10 @@ TEST_CASE("Drawing Kalima's water again and again leaves its waves as the update
     Hero = hero.get();
     const double savedTime = WorldTime;
     const float savedFactor = FPS_ANIMATION_FACTOR;
+    const int savedStep = REFERENCE_FRAME_STEP;
     WorldTime = 0.0;
     FPS_ANIMATION_FACTOR = 1.f;
+    REFERENCE_FRAME_STEP = 1;
     REQUIRE(CreateWaterTerrain(WD_24HELLAS));
     AddWaterWave(100, 100, 8, 2000);
     MoveWaterTerrain();
@@ -560,6 +563,7 @@ TEST_CASE("Drawing Kalima's water again and again leaves its waves as the update
     CHECK(heights() != stepped);
 
     DeleteWaterTerrain();
+    REFERENCE_FRAME_STEP = savedStep;
     FPS_ANIMATION_FACTOR = savedFactor;
     WorldTime = savedTime;
     Hero = savedHero;

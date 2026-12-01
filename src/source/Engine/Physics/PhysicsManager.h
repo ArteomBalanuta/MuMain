@@ -191,6 +191,8 @@ protected:
     float m_fWind;
     BYTE m_byWindMax;
     BYTE m_byWindMin;
+    // The share of a step that Move2 carries to its next call.
+    float m_fPendingSteps;
 
 public:
     OBJECT* GetOwner(void)
