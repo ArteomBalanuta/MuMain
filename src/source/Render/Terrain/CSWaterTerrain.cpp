@@ -52,8 +52,12 @@ void CSWaterTerrain::Update(void)
 
     SpawnAmbientWave(WorldTime);
 
-    m_iWaterPage ^= 1;
-    calcWave();
+    // The ripple recurrence is one 25 FPS reference frame per step.
+    for (int step = 0; step < REFERENCE_FRAME_STEP; ++step)
+    {
+        m_iWaterPage ^= 1;
+        calcWave();
+    }
     calcBaseWave();
 }
 
@@ -319,7 +323,6 @@ void CSWaterTerrain::calcWave(void)
                 + oldptr[count - 1]
                 ) >> 1)
                 - newptr[count];
-            newh *= FPS_ANIMATION_FACTOR;
             newptr[count] = newh - (newh >> 4);
         }
     }

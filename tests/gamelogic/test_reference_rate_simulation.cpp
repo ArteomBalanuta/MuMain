@@ -5,7 +5,9 @@
 #include "Engine/Object/ZzzCharacter.h"
 #include "Engine/Physics/PhysicsManager.h"
 #include "Render/Models/ZzzBMD.h"
+#include "Render/Terrain/CSWaterTerrain.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
+#include "World/MapInfra/MapManager.h"
 
 #include <cstdlib>
 #include <memory>
@@ -105,6 +107,58 @@ int RunClothFrames(CPhysicsCloth& cloth, float factor, int substeps, int frames)
         REQUIRE(cloth.Move2(ClothStepTime, substeps));
     return CountDrawsSinceSeed();
 }
+
+// A Kalima water terrain around a test hero, with no ambient wave due.
+struct WaterScope : FrameRateScope
+{
+    static constexpr int RippleCell = 128;
+    static constexpr int RippleRadius = 20;
+    static constexpr int RippleHeight = 2000;
+    static constexpr int SampleRadius = 30;
+    std::unique_ptr<CHARACTER> hero = std::make_unique<CHARACTER>();
+    CHARACTER* previousHero = Hero;
+
+    WaterScope()
+    {
+        WorldTime = 0.0;
+        hero->PositionX = RippleCell / 2;
+        hero->PositionY = RippleCell / 2;
+        Hero = hero.get();
+    }
+
+    ~WaterScope()
+    {
+        Hero = previousHero;
+    }
+
+    // Water with one ripple dropped into it at the reference rate.
+    static std::unique_ptr<CSWaterTerrain> MakeRippledWater()
+    {
+        auto water = std::make_unique<CSWaterTerrain>(WD_24HELLAS);
+        FPS_ANIMATION_FACTOR = 1.f;
+        water->addSineWave(RippleCell, RippleCell, RippleRadius, RippleRadius, RippleHeight);
+        return water;
+    }
+
+    static void Update(CSWaterTerrain& water, float factor, int referenceFrames)
+    {
+        FPS_ANIMATION_FACTOR = factor;
+        REFERENCE_FRAME_STEP = referenceFrames;
+        water.Update();
+    }
+
+    // The water height of every cell around the ripple.
+    static std::vector<float> Heights(CSWaterTerrain& water)
+    {
+        constexpr float CellSize = TERRAIN_SCALE / 2.f;
+        constexpr float InsideCell = 0.25f;
+        std::vector<float> heights;
+        for (int y = RippleCell - SampleRadius; y < RippleCell + SampleRadius; ++y)
+            for (int x = RippleCell - SampleRadius; x < RippleCell + SampleRadius; ++x)
+                heights.push_back(water.GetWaterTerrain((x + InsideCell) * CellSize, (y + InsideCell) * CellSize));
+        return heights;
+    }
+};
 } // namespace
 
 TEST_CASE("A cloth runs 125 Move steps a second at any frame rate [gamelogic][timing]")
@@ -195,4 +249,33 @@ TEST_CASE("The shared cloth wind takes one random step per reference frame [game
     }
 
     CPhysicsManager::s_fWind = previousWind;
+}
+
+TEST_CASE("Kalima ripples stand still on a frame without a reference frame [gamelogic][timing]")
+{
+    WaterScope scope;
+    auto water = WaterScope::MakeRippledWater();
+    WaterScope::Update(*water, 1.f, 1);
+    const std::vector<float> spreading = WaterScope::Heights(*water);
+
+    WaterScope::Update(*water, 0.5f, 0);
+
+    CHECK(WaterScope::Heights(*water) == spreading);
+}
+
+TEST_CASE("Kalima ripples spread by the reference frames that passed, not by the frames drawn [gamelogic][timing]")
+{
+    WaterScope scope;
+    auto reference = WaterScope::MakeRippledWater();
+    auto halfRate = WaterScope::MakeRippledWater();
+
+    WaterScope::Update(*reference, 1.f, 1);
+    const std::vector<float> oneFrame = WaterScope::Heights(*reference);
+    WaterScope::Update(*reference, 1.f, 1);
+    for (int frame = 0; frame < 4; ++frame)
+        WaterScope::Update(*halfRate, 0.5f, frame % 2);
+
+    const std::vector<float> twoFrames = WaterScope::Heights(*reference);
+    CHECK(twoFrames != oneFrame);
+    CHECK(WaterScope::Heights(*halfRate) == twoFrames);
 }
