@@ -199,7 +199,8 @@ void CSDevilSquareMatch::SetMatchResult(const int iNumDevilRank, const int iMyRa
         return;
     }
 
-    m_iNumResult = iNumDevilRank;
+    // The box shows at most std::size(m_MatchResult) ranks; the rest are not kept.
+    m_iNumResult = std::clamp(iNumDevilRank, 0, static_cast<int>(std::size(m_MatchResult)));
     m_iMyResult = iMyRank;
 
     memcpy(m_MatchResult, pMatchResult, m_iNumResult * sizeof(MatchResult));
