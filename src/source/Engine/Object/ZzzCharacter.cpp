@@ -6407,7 +6407,7 @@ void MoveCharacterPosition(CHARACTER* c, float heading, float pace)
     }
     if (o->Type == MODEL_BUDGE_DRAGON)
     {
-        o->Position[2] += (-absf(sinf(o->Timer)) * 70.f + 70.f) * FPS_ANIMATION_FACTOR;
+        o->Position[2] += -absf(sinf(o->Timer)) * 70.f + 70.f;
     }
     o->Timer += 0.15f * FPS_ANIMATION_FACTOR;
     // The height starts over from the terrain: no flight hover in it yet (UpdateFlightFeel adds it back).
