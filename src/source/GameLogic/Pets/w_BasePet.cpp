@@ -8,6 +8,7 @@
 #include "Engine/AI/ZzzAI.h"
 #include "Render/Effects/ZzzEffect.h"
 #include "Render/Renderer/MuRenderer.h"
+#include "GameLogic/Monsters/MonsterSetupApply.h"
 
 extern float EarthQuake;
 
@@ -96,13 +97,7 @@ bool PetObject::Create(int itemType, int modelType, vec3_t Position, CHARACTER* 
 
 void PetObject::Release()
 {
-    if (NULL != m_obj)
-    {
-        m_obj->Live = FALSE;
-        delete m_obj;
-        m_obj = nullptr;
-    }
-
+    // The actions remove their effects by the object, so they see it before it goes.
     for (ActionMap::iterator iter = m_actionMap.begin(); iter != m_actionMap.end(); iter++)
     {
         Weak_Ptr(PetAction) petAction = (*iter).second;
@@ -113,6 +108,15 @@ void PetObject::Release()
         }
     }
     m_actionMap.clear();
+
+    if (NULL != m_obj)
+    {
+        m_obj->Live = FALSE;
+        // Particles and joints that follow the pet read it every tick: none outlives it.
+        GameLogic::Monsters::Setup::RemoveEffectsOf(*m_obj);
+        delete m_obj;
+        m_obj = nullptr;
+    }
 
     m_speedMap.clear();
 
