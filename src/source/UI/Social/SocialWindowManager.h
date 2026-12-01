@@ -300,3 +300,17 @@ protected:
     std::deque<wchar_t*> m_RequestChatWindowList;
     std::deque<wchar_t*>::iterator m_RequestChatWindowListIter;
 };
+
+// Chat-room server packets, on the main thread, for the room window dwWindowUIID. Each handler returns false, showing
+// nothing, for a packet it cannot read, such as one shorter than its message; none of them writes into ReceiveBuffer.
+void TranslateChattingProtocol(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size);
+bool ReceiveChatRoomConnectResult(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size);
+bool ReceiveChatRoomUserStateChange(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size);
+bool ReceiveChatRoomUserList(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size);
+bool ReceiveChatRoomChatText(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size);
+bool ReceiveChatRoomNoticeText(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size);
+
+// Tests, which create no room windows, see each packet TranslateChattingProtocol is given, on the thread that
+// translates it. nullptr stops it.
+using ChatRoomTranslationObserver = void (*)(DWORD windowUiid, const BYTE* packet, int size);
+void SetChatRoomTranslationObserverForTest(ChatRoomTranslationObserver observer);
