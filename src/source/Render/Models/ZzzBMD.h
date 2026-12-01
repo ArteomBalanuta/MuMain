@@ -189,8 +189,13 @@ typedef struct _Mesh_t
 
     _Mesh_t()
     {
+        // A model refused while it loads releases all of its meshes, read or not.
+        NoneBlendMesh = false;
+        Texture = 0;
         Vertices = NULL;
         Normals = NULL;
+        TexCoords = NULL;
+        VertexColors = NULL;
         Triangles = NULL;
         Commands = NULL;
         m_csTScript = NULL;
