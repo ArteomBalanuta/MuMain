@@ -518,6 +518,19 @@ if (MSVC)
     $<$<CONFIG:Release>:/DEBUG>
     $<$<CONFIG:Release>:/MAP:$<TARGET_FILE_DIR:Main>/Main.map>
   )
+  # /DEBUG switches the linker's Release defaults to /OPT:NOREF,NOICF, which keeps
+  # every unreferenced function and every duplicate COMDAT in Main.exe. Ask for the
+  # optimizations back. ICF folds identical functions into one symbol, which would
+  # make a referenced function vanish from Main.map, so it stays off for the
+  # dead-symbol report below.
+  if (NOT MU_REPORT_DEAD_SYMBOLS)
+    target_link_options(Main PRIVATE $<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
+  endif()
+  # A 32-bit Main may then use up to 4 GiB of address space on 64-bit Windows
+  # instead of 2 GiB.
+  if (CMAKE_SIZEOF_VOID_P EQUAL 4)
+    target_link_options(Main PRIVATE /LARGEADDRESSAWARE)
+  endif()
 endif()
 
 # Dead-code evidence from the real build: /OPT:REF discards every COMDAT nothing
