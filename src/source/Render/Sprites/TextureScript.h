@@ -50,5 +50,6 @@ public:
     ~TextureScriptParsing(void) {};
 
     bool    IsScript(void) { return m_bBeScript; }
+    // Reads the flags in a texture name: its first 32 bytes at most, which need not end in a NUL.
     bool    parsingTScriptA(char* filename);
 };

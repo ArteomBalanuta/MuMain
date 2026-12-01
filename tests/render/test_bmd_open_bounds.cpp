@@ -1,7 +1,9 @@
 // doctest unit tests for the bounds of BMD::Open2: a model body is read through Render::Models::BmdBodyReader,
 // which never passes the body's end, and a body whose counts or indices do not fit what they index is refused,
-// logged with the file's name, and leaves the BMD unloaded. Every model shipped in src/bin/Data still opens with
-// the counts it stores.
+// logged with the file's name, and leaves the BMD unloaded. The names a body stores in fixed fields need not end in
+// a NUL; the loaded model's names always do, and a face's unused fourth corner indexes nothing. Every model shipped
+// in src/bin/Data still opens with the counts it stores, and none stores a texture or bone name that fills its whole
+// field.
 //
 // Run: ctest --test-dir <build directory> -R "bmd_open_bounds"
 
@@ -14,9 +16,15 @@
 #include "Render/Models/BmdBodyReader.h"
 #include "Render/Models/BmdModulusCipher.h"
 #include "Render/Models/ZzzBMD.h"
+#include "Render/Sprites/TextureScript.h"
 #include "Render/Terrain/MapFileCipher.h"
 
 #include <spdlog/sinks/ringbuffer_sink.h>
+
+#ifndef _WIN32
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <cwctype>
@@ -51,6 +59,7 @@ struct MeshSpec
     short texCoords = 3;
     short texture = 0;
     std::vector<Triangle_t2> faces;
+    std::string textureName = "skin.jpg";
 };
 
 struct ActionSpec
@@ -63,6 +72,7 @@ struct BoneSpec
 {
     bool dummy = false;
     short parent = -1;
+    std::string name = "Bip01";
 };
 
 // A face whose corner k uses vertex, normal and texture coordinate k.
@@ -89,6 +99,7 @@ MeshSpec MakeMesh()
 // A model the way the files store it. The stored counts default to what follows; a case may make them lie.
 struct ModelSpec
 {
+    std::string name = "crafted.smd";
     std::vector<MeshSpec> meshes{MakeMesh()};
     std::vector<ActionSpec> actions{{2, true}, {1, false}};
     std::vector<BoneSpec> bones{{false, -1}, {false, 0}, {true, 0}};
@@ -107,10 +118,11 @@ public:
         bytes_.insert(bytes_.end(), bytes, bytes + sizeof(T));
     }
 
-    void PutName(const char* name)
+    // A name of up to NameSize bytes, padded with NULs; one of NameSize bytes is stored without a NUL.
+    void PutName(const std::string& name)
     {
         char stored[NameSize] = {};
-        std::strncpy(stored, name, NameSize - 1);
+        std::memcpy(stored, name.data(), std::min(name.size(), NameSize));
         Put(stored);
     }
 
@@ -157,7 +169,7 @@ void PutMesh(BodyWriter& body, const MeshSpec& mesh, std::optional<short> stored
     {
         body.Put(face);
     }
-    body.PutName("skin.jpg");
+    body.PutName(mesh.textureName);
 }
 
 void PutBone(BodyWriter& body, const BoneSpec& bone, const std::vector<ActionSpec>& actions)
@@ -167,7 +179,7 @@ void PutBone(BodyWriter& body, const BoneSpec& bone, const std::vector<ActionSpe
     {
         return;
     }
-    body.PutName("Bip01");
+    body.PutName(bone.name);
     body.Put(bone.parent);
     for (const ActionSpec& action : actions)
     {
@@ -187,7 +199,7 @@ Body BuildBody(const ModelSpec& model)
 {
     BodyWriter body;
     Body built;
-    body.PutName("crafted.smd");
+    body.PutName(model.name);
     built.partEnds.push_back(body.Size());
     body.Put(StoredCount(model.storedMeshes, model.meshes.size()));
     body.Put(StoredCount(model.storedBones, model.bones.size()));
@@ -348,6 +360,9 @@ void CheckRefused(const std::string& name, const ModelSpec& model)
 
 // ---------------------------------------------------------------- shipped models
 
+// src/bin/Data holds thousands of models.
+constexpr int ShippedModelsAtLeast = 5000;
+
 struct StoredCounts
 {
     short meshes = 0;
@@ -412,6 +427,152 @@ bool IsModelFile(const std::filesystem::directory_entry& entry)
     std::transform(extension.begin(), extension.end(), extension.begin(),
                    [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
     return entry.is_regular_file() && extension == L".bmd";
+}
+
+// Steps through a shipped body the way Open2 reads it.
+class StoredBody
+{
+public:
+    explicit StoredBody(const std::vector<std::uint8_t>& body) : body_(body)
+    {
+    }
+
+    const std::uint8_t* Take(std::size_t count)
+    {
+        REQUIRE(count <= body_.size() - at_);
+        const std::uint8_t* bytes = body_.data() + at_;
+        at_ += count;
+        return bytes;
+    }
+
+    template <class T> T Take()
+    {
+        T value{};
+        std::memcpy(&value, Take(sizeof(T)), sizeof(T));
+        return value;
+    }
+
+    template <class T> void Skip(short count)
+    {
+        Take(ItemsOf(count) * sizeof(T));
+    }
+
+private:
+    const std::vector<std::uint8_t>& body_;
+    std::size_t at_ = 0;
+};
+
+// The texture and bone names in a shipped body that fill their 32 bytes with no NUL: the ones a loaded model keeps
+// only 31 bytes of. The model's own name is kept whole (its field is larger), and hundreds of shipped models fill it
+// with the path they were exported from.
+std::vector<std::string> NamesFillingTheirField(const std::vector<std::uint8_t>& body)
+{
+    StoredBody stored(body);
+    std::vector<std::string> full;
+    const auto checkName = [&stored, &full](const std::string& what) {
+        const auto* name = reinterpret_cast<const char*>(stored.Take(NameSize));
+        if (std::memchr(name, '\0', NameSize) == nullptr)
+        {
+            full.push_back(what + " \"" + std::string(name, NameSize) + "\"");
+        }
+    };
+
+    stored.Take(NameSize);
+    const auto meshes = stored.Take<short>();
+    const auto bones = stored.Take<short>();
+    const auto actions = stored.Take<short>();
+    for (short i = 0; i < meshes; ++i)
+    {
+        const auto vertices = stored.Take<short>();
+        const auto normals = stored.Take<short>();
+        const auto texCoords = stored.Take<short>();
+        const auto faces = stored.Take<short>();
+        stored.Take<short>();
+        stored.Skip<Vertex_t>(vertices);
+        stored.Skip<Normal_t>(normals);
+        stored.Skip<TexCoord_t>(texCoords);
+        stored.Skip<Triangle_t2>(faces);
+        checkName("texture of mesh " + std::to_string(i));
+    }
+    std::vector<short> keys;
+    for (short i = 0; i < actions; ++i)
+    {
+        keys.push_back(stored.Take<short>());
+        if (stored.Take<std::uint8_t>() != 0)
+        {
+            stored.Skip<vec3_t>(keys.back());
+        }
+    }
+    for (short i = 0; i < bones; ++i)
+    {
+        if (stored.Take<char>() != 0)
+        {
+            continue;
+        }
+        checkName("bone " + std::to_string(i));
+        stored.Take<short>();
+        for (const short count : keys)
+        {
+            // Positions, then rotations.
+            stored.Skip<vec3_t>(count);
+            stored.Skip<vec3_t>(count);
+        }
+    }
+    return full;
+}
+
+// ---------------------------------------------------------------- texture scripts
+
+// `size` writable bytes that end where readable memory ends: reading one byte past them faults.
+class BytesBeforeUnreadablePage
+{
+public:
+    explicit BytesBeforeUnreadablePage(std::size_t size)
+    {
+#ifdef _WIN32
+        SYSTEM_INFO system{};
+        GetSystemInfo(&system);
+        page_ = system.dwPageSize;
+        base_ = static_cast<char*>(VirtualAlloc(nullptr, 2 * page_, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+        REQUIRE(base_ != nullptr);
+        DWORD previous = 0;
+        REQUIRE(VirtualProtect(base_ + page_, page_, PAGE_NOACCESS, &previous));
+#else
+        page_ = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+        void* mapped = mmap(nullptr, 2 * page_, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        REQUIRE(mapped != MAP_FAILED);
+        base_ = static_cast<char*>(mapped);
+        REQUIRE(mprotect(base_ + page_, page_, PROT_NONE) == 0);
+#endif
+        REQUIRE(size <= page_);
+        data_ = base_ + page_ - size;
+    }
+    ~BytesBeforeUnreadablePage()
+    {
+#ifdef _WIN32
+        VirtualFree(base_, 0, MEM_RELEASE);
+#else
+        munmap(base_, 2 * page_);
+#endif
+    }
+    BytesBeforeUnreadablePage(const BytesBeforeUnreadablePage&) = delete;
+    BytesBeforeUnreadablePage& operator=(const BytesBeforeUnreadablePage&) = delete;
+
+    [[nodiscard]] char* Data() const
+    {
+        return data_;
+    }
+
+private:
+    std::size_t page_ = 0;
+    char* base_ = nullptr;
+    char* data_ = nullptr;
+};
+
+// A name of `prefixSize` copies of 'a' followed by `suffix`.
+std::string PaddedName(std::size_t prefixSize, const std::string& suffix)
+{
+    return std::string(prefixSize, 'a') + suffix;
 }
 } // namespace
 
@@ -658,6 +819,101 @@ TEST_CASE("bmd_open_bounds: a refused file leaves a loaded BMD unloaded")
     CheckUnloaded(*model);
 }
 
+// ---------------------------------------------------------------- names and unused corners
+
+TEST_CASE("bmd_open_bounds: names that fill their stored field load NUL-terminated")
+{
+    const CraftedFolder folder;
+    ModelSpec spec;
+    spec.name = std::string(NameSize, 'm');
+    spec.meshes[0].textureName = std::string(NameSize, 't');
+    spec.bones[0].name = std::string(NameSize, 'b');
+    const std::vector<std::uint8_t> body = BuildBody(spec).bytes;
+    const auto text = [](const char* field, std::size_t size) { return std::string(field, strnlen(field, size)); };
+    for (const std::uint8_t version : {Version10, Version12, Version14})
+    {
+        CAPTURE(VersionName(version));
+        auto model = std::make_unique<BMD>();
+        // The model's field is larger than its stored name; what it held before is not part of the name.
+        std::memset(model->Name, 'x', sizeof(model->Name));
+        REQUIRE(folder.Open(std::string("full_names_v") + VersionName(version) + ".bmd", MakeFile(version, body),
+                            *model));
+        CHECK(text(model->Name, sizeof(model->Name)) == spec.name);
+        const char* texture = model->Textures[0].FileName;
+        CHECK(text(texture, NameSize) == spec.meshes[0].textureName.substr(0, NameSize - 1));
+        const char* bone = model->Bones[0].Name;
+        CHECK(text(bone, NameSize) == spec.bones[0].name.substr(0, NameSize - 1));
+    }
+}
+
+TEST_CASE("bmd_open_bounds: a face's unused fourth corner loads as index 0")
+{
+    constexpr std::size_t UnusedCorner = 3;
+    constexpr short Garbage = 0x7A7A;
+    const CraftedFolder folder;
+    ModelSpec spec;
+    for (Triangle_t2& face : spec.meshes[0].faces)
+    {
+        face.VertexIndex[UnusedCorner] = Garbage;
+        face.NormalIndex[UnusedCorner] = Garbage;
+        face.TexCoordIndex[UnusedCorner] = Garbage;
+    }
+    const std::vector<std::uint8_t> body = BuildBody(spec).bytes;
+    for (const std::uint8_t version : {Version10, Version12, Version14})
+    {
+        CAPTURE(VersionName(version));
+        auto model = std::make_unique<BMD>();
+        REQUIRE(folder.Open(std::string("unused_corner_v") + VersionName(version) + ".bmd",
+                            MakeFile(version, body), *model));
+        const Mesh_t& mesh = model->Meshs[0];
+        REQUIRE(mesh.NumTriangles == static_cast<short>(spec.meshes[0].faces.size()));
+        for (int j = 0; j < mesh.NumTriangles; ++j)
+        {
+            CAPTURE(j);
+            CHECK(mesh.Triangles[j].VertexIndex[UnusedCorner] == 0);
+            CHECK(mesh.Triangles[j].NormalIndex[UnusedCorner] == 0);
+            CHECK(mesh.Triangles[j].TexCoordIndex[UnusedCorner] == 0);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- texture scripts
+
+TEST_CASE("bmd_open_bounds: a texture script reads a name that fills its 32 bytes and nothing after them")
+{
+    const BytesBeforeUnreadablePage bytes(NameSize);
+    SUBCASE("flags at the end of the field")
+    {
+        const std::string name = PaddedName(NameSize - 5, "_RHSN");
+        std::memcpy(bytes.Data(), name.data(), NameSize);
+        TextureScriptParsing script;
+        CHECK(script.parsingTScriptA(bytes.Data()));
+        CHECK(script.getBright());
+        CHECK(script.getHiddenMesh());
+        CHECK(script.getStreamMesh());
+        CHECK(script.getNoneBlendMesh());
+    }
+    SUBCASE("no flags")
+    {
+        std::memset(bytes.Data(), 'a', NameSize);
+        TextureScriptParsing script;
+        CHECK_FALSE(script.parsingTScriptA(bytes.Data()));
+    }
+}
+
+TEST_CASE("bmd_open_bounds: a texture script reads a short name no further than its NUL")
+{
+    for (const std::string name : {"skin_R.jpg", "mu_rgb_lights.jpg"})
+    {
+        CAPTURE(name);
+        const BytesBeforeUnreadablePage bytes(name.size() + 1);
+        std::memcpy(bytes.Data(), name.c_str(), name.size() + 1);
+        TextureScriptParsing script;
+        CHECK(script.parsingTScriptA(bytes.Data()));
+        CHECK(script.getBright());
+    }
+}
+
 // ---------------------------------------------------------------- shipped models
 
 TEST_CASE("bmd_open_bounds: every shipped model opens with the counts it stores")
@@ -694,7 +950,33 @@ TEST_CASE("bmd_open_bounds: every shipped model opens with the counts it stores"
         CHECK(model->NumActions == stored.actions);
         ++opened;
     }
-    // src/bin/Data holds thousands of models.
-    constexpr int ShippedModelsAtLeast = 5000;
     CHECK(opened >= ShippedModelsAtLeast);
+}
+
+TEST_CASE("bmd_open_bounds: no shipped model stores a texture or bone name that fills its whole field")
+{
+    const std::filesystem::path data(MU_TEST_DATA_DIR);
+    REQUIRE(std::filesystem::is_directory(data));
+    int scanned = 0;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(data))
+    {
+        if (!IsModelFile(entry))
+        {
+            continue;
+        }
+        const std::vector<std::uint8_t> body = DecryptedBody(ReadFile(entry.path()));
+        if (body.empty())
+        {
+            continue;
+        }
+        const std::u8string utf8 = entry.path().u8string();
+        const std::string file(utf8.begin(), utf8.end());
+        CAPTURE(file);
+        for (const std::string& name : NamesFillingTheirField(body))
+        {
+            FAIL_CHECK(name);
+        }
+        ++scanned;
+    }
+    CHECK(scanned >= ShippedModelsAtLeast);
 }
