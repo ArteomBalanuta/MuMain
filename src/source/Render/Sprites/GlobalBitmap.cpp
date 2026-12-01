@@ -359,6 +359,12 @@ bool SamplesWith(const BITMAP_t& bitmap, GLuint uiFilter, GLuint uiWrapMode)
 {
     return bitmap.linearFilter == (uiFilter != GL_NEAREST) && bitmap.wrapRepeat == (uiWrapMode == GL_REPEAT);
 }
+
+// A reserved slot that a load by index fills, not one the loader hands out to a load by file name.
+bool IsFixedIndex(GLuint uiBitmapIndex)
+{
+    return uiBitmapIndex < BITMAP_NONAMED_TEXTURES_BEGIN;
+}
 } // namespace
 
 BITMAP_t* CGlobalBitmap::FindTexture(const std::wstring& filename)
@@ -367,7 +373,7 @@ BITMAP_t* CGlobalBitmap::FindTexture(const std::wstring& filename)
     return FindTextureByFoldedName(FoldedFileName(filename.c_str()));
 }
 
-BITMAP_t* CGlobalBitmap::FindTextureWithSampler(const std::wstring& filename, GLuint uiFilter, GLuint uiWrapMode)
+BITMAP_t* CGlobalBitmap::FindSharedTexture(const std::wstring& filename, GLuint uiFilter, GLuint uiWrapMode)
 {
     FlushPending(filename);
     const auto found = m_indicesByName.find(FoldedFileName(filename.c_str()));
@@ -375,15 +381,25 @@ BITMAP_t* CGlobalBitmap::FindTextureWithSampler(const std::wstring& filename, GL
     {
         return nullptr;
     }
+    BITMAP_t* fixedSlot = nullptr;
     for (const GLuint index : found->second)
     {
         const auto loaded = m_mapBitmap.find(index);
-        if (loaded != m_mapBitmap.end() && SamplesWith(*loaded->second, uiFilter, uiWrapMode))
+        if (loaded == m_mapBitmap.end())
         {
-            return loaded->second.get();
+            continue;
+        }
+        BITMAP_t* bitmap = loaded->second.get();
+        if (SamplesWith(*bitmap, uiFilter, uiWrapMode))
+        {
+            return bitmap;
+        }
+        if (fixedSlot == nullptr && IsFixedIndex(index))
+        {
+            fixedSlot = bitmap;
         }
     }
-    return nullptr;
+    return fixedSlot;
 }
 
 BITMAP_t* CGlobalBitmap::FindTextureByFoldedName(const std::wstring& folded)

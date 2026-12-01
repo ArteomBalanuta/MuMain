@@ -299,8 +299,9 @@ void Render::Sprites::SetGpuUploadsSkipped(bool skipped)
 
 GLuint CGlobalBitmap::LoadImage(const std::wstring& filename, GLuint uiFilter, GLuint uiWrapMode)
 {
-    // Shared only with the same sampler: a model that asks for GL_CLAMP_TO_EDGE must not get a GL_REPEAT copy.
-    if (BITMAP_t* pBitmap = FindTextureWithSampler(filename, uiFilter, uiWrapMode))
+    // Shared with the same sampler: a model that asks for GL_CLAMP_TO_EDGE must not get a GL_REPEAT copy. A file
+    // preloaded into a fixed slot is shared with any sampler, so its role (hair tinting, reference counts) holds.
+    if (BITMAP_t* pBitmap = FindSharedTexture(filename, uiFilter, uiWrapMode))
     {
         // A reference count that wrapped to zero is not shared.
         if (pBitmap->Ref == 0)

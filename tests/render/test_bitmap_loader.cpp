@@ -853,17 +853,17 @@ TEST_CASE("a lookup by file name finds the bitmaps of every load path until they
     const auto fixedFile = (dir / "fixed.tga").wstring();
     const auto otherFile = (dir / "other.tga").wstring();
 
-    // A numbered slot is found by its file in any case, and a load by name with its sampler shares it.
+    // A file loaded by name keeps its own index when a numbered slot loads it too; the lookup keeps the lowest index.
+    const GLuint repeat = bitmaps.LoadImage(fixedFile, GL_NEAREST, GL_REPEAT);
+    REQUIRE(repeat != BITMAP_UNKNOWN);
     REQUIRE(bitmaps.LoadImage(fixedId, fixedFile));
+    CHECK(repeat != fixedId);
+    CHECK(bitmaps.FindTexture(fixedFile)->BitmapIndex == fixedId);
+
+    // A numbered slot is found by its file in any case, and a load by name with its sampler shares it.
     CHECK(bitmaps.FindTexture(UpperCase(fixedFile)) == bitmaps.FindTexture(fixedId));
     CHECK(bitmaps.LoadImage(fixedFile) == fixedId);
     CHECK(bitmaps.FindTexture(fixedId)->Ref == 2);
-
-    // With another wrap mode the file gets an index of its own; the lookup keeps the lowest index.
-    const GLuint repeat = bitmaps.LoadImage(fixedFile, GL_NEAREST, GL_REPEAT);
-    REQUIRE(repeat != BITMAP_UNKNOWN);
-    CHECK(repeat != fixedId);
-    CHECK(bitmaps.FindTexture(fixedFile)->BitmapIndex == fixedId);
 
     // Loading another file into the slot moves it to that file's name.
     REQUIRE(bitmaps.LoadImage(fixedId, otherFile));
@@ -895,4 +895,50 @@ TEST_CASE("a lookup by file name finds the bitmaps of every load path until they
     bitmaps.UnloadAllImages();
     CHECK(bitmaps.FindTexture(otherFile) == nullptr);
     CHECK(bitmaps.FindTexture(imageName) == nullptr);
+}
+
+TEST_CASE("a file preloaded at a fixed index is shared by a load by name with any sampler")
+{
+    record = {};
+    const FixtureFolder fixture("reuse_fixed");
+    const auto& dir = fixture.path;
+    WriteJpeg(dir / "hair.OZJ");
+    WriteTga(dir / "skin.OZT");
+    CGlobalBitmap bitmaps;
+    constexpr std::uint32_t hairId = 900u;
+    constexpr std::uint32_t skinId = 901u;
+    const auto hair = (dir / "hair.jpg").wstring();
+    const auto skin = (dir / "skin.tga").wstring();
+
+    // A role texture preloaded into its slot is the one a model asking with its own sampler gets.
+    REQUIRE(bitmaps.LoadImage(hairId, hair));
+    CHECK(bitmaps.LoadImage(UpperCase(hair), GL_NEAREST, GL_REPEAT) == hairId);
+    CHECK(bitmaps.LoadImage(hair, GL_LINEAR, GL_CLAMP_TO_EDGE) == hairId);
+    CHECK(bitmaps.FindTexture(hairId)->Ref == 3);
+    CHECK_FALSE(bitmaps.FindTexture(hairId)->wrapRepeat);
+    CHECK(record.calls == 1);
+    CHECK(bitmaps.GetNumberOfTexture() == 1);
+
+    // A loaded bitmap with the asked sampler still comes first; the slot takes the other samplers.
+    const GLuint repeat = bitmaps.LoadImage(skin, GL_NEAREST, GL_REPEAT);
+    REQUIRE(repeat != BITMAP_UNKNOWN);
+    REQUIRE(bitmaps.LoadImage(skinId, skin));
+    CHECK(bitmaps.LoadImage(skin, GL_NEAREST, GL_REPEAT) == repeat);
+    CHECK(bitmaps.LoadImage(skin, GL_LINEAR, GL_REPEAT) == skinId);
+    CHECK(bitmaps.FindTexture(repeat)->Ref == 2);
+    CHECK(bitmaps.FindTexture(skinId)->Ref == 2);
+    CHECK(record.calls == 3);
+
+    // A slot whose reference count wrapped to zero is not shared, as before.
+    bitmaps.FindTexture(hairId)->Ref = 0;
+    CHECK(bitmaps.LoadImage(hair, GL_NEAREST, GL_REPEAT) == BITMAP_UNKNOWN);
+    CHECK(record.calls == 3);
+
+    // Once the slot unloads, a load by name gets an index of its own.
+    bitmaps.UnloadImage(hairId, true);
+    const GLuint own = bitmaps.LoadImage(hair, GL_NEAREST, GL_REPEAT);
+    REQUIRE(own != BITMAP_UNKNOWN);
+    CHECK(own != hairId);
+    CHECK(record.calls == 4);
+    bitmaps.UnloadAllImages();
 }
