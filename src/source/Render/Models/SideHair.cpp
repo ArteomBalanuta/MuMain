@@ -16,6 +16,27 @@
 #include "Engine/Object/ZzzCharacter.h"
 #include "Render/Effects/EffectDraw.h"
 
+namespace
+{
+// The side hair is drawn along the silhouette of the model's second mesh.
+constexpr int SideHairMesh = 1;
+
+// The silhouette needs each triangle's neighbours. They are found once per model, on its first side-hair draw, so
+// loading the model stays cheap; FindNearTriangle finds them for every mesh.
+void FindEdgeNeighboursOnce(BMD& model)
+{
+    if (model.Meshs[SideHairMesh].EdgeNeighboursFound)
+    {
+        return;
+    }
+    model.FindNearTriangle();
+    for (int i = 0; i < model.NumMeshs; ++i)
+    {
+        model.Meshs[i].EdgeNeighboursFound = true;
+    }
+}
+} // namespace
+
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
@@ -38,8 +59,7 @@ void CSideHair::Create(vec3_t ppVertexTransformed[MAX_MESH][MAX_VERTICES], BMD* 
     {
         return;
     }
-    // The side hair is the model's second mesh.
-    if (b->NumMeshs < 2)
+    if (b->NumMeshs <= SideHairMesh)
     {
         return;
     }
@@ -65,6 +85,7 @@ void CSideHair::Create(vec3_t ppVertexTransformed[MAX_MESH][MAX_VERTICES], BMD* 
     }
     m_iNumEdge = 0;
     m_pEdges = new St_Edges[iNumTriangles * 3];
+    FindEdgeNeighboursOnce(*b);
 
     for (short i = 1; i < 2; ++i)
     {
