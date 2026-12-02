@@ -169,7 +169,10 @@ void RestoreServerState(CHARACTER& character, const ServerState& state);
 // objects a row puts beside the monster: they would go into the map.
 void ReplaySpawnEffects(CHARACTER& character, const Data::Monsters::MonsterSetup& setup);
 void ReplayAppear(CHARACTER& character, const Data::Monsters::MonsterSetup& setup, bool sound);
-// Ends the joints, effects, particles and sprites that are on the object or
-// follow it, as when it goes away (Monster Preview's character).
+// Ends everything bound to the object, as when it goes away: the effects and
+// skill effects it owns (through EffectDestructor, so what they made ends
+// with them), its blurs, and the joints, particles and sprites that follow it.
+// Called when a character slot is reused, when a pet is released, and for
+// Monster Preview's character.
 void RemoveEffectsOf(const OBJECT& object);
 } // namespace GameLogic::Monsters::Setup

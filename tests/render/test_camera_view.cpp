@@ -3,8 +3,10 @@
 
 #include "../data/TestModelSlots.h"
 
+#include "Camera/CameraConfig.h"
 #include "Camera/CameraProjection.h"
 #include "Camera/CameraState.h"
+#include "Camera/DefaultCamera.h"
 #include "Engine/Object/ZzzCharacter.h"
 #include "Engine/Object/ZzzInterface.h"
 #include "Input/Selection.h"
@@ -160,6 +162,38 @@ TEST_CASE("The frustum built from the view holds what is ahead and not what is b
     CHECK_FALSE(TestFrustrum(behind, 0.f));
 
     g_Camera = saved;
+    WindowWidth = windowWidth;
+    WindowHeight = windowHeight;
+}
+
+TEST_CASE("A still camera at the far zoom levels keeps its frustum, built from the configured far plane [render]")
+{
+    const unsigned int windowWidth = WindowWidth;
+    const unsigned int windowHeight = WindowHeight;
+    WindowWidth = 1280;
+    WindowHeight = 720;
+
+    // The zoom ladder's far-plane multipliers at levels 4 to 7.
+    for (const float viewFarMultiplier : {1.04f, 1.08f, 1.23f, 1.33f})
+    {
+        CAPTURE(viewFarMultiplier);
+        CameraState state = Camera(-48.5f, 33.3f, false);
+        DefaultCamera camera(state);
+        const CameraConfig config = CameraConfig::ForMainSceneDefaultCamera();
+        state.ViewFar = config.farPlane * viewFarMultiplier;
+
+        // The first frame builds the frustum; the second, with nothing moved, needs no new one.
+        camera.SetConfig(config);
+        CHECK_FALSE(camera.NeedsFrustumUpdate());
+
+        const Frustum::Plane& farPlane = camera.GetFrustum().GetPlanes()[5];
+        const float farDistance = VectorDotProduct(farPlane.normal, state.Position) + farPlane.distance;
+        CHECK(farDistance == doctest::Approx(config.farPlane).epsilon(0.001));
+
+        state.ViewFar = config.farPlane;
+        CHECK(camera.NeedsFrustumUpdate());
+    }
+
     WindowWidth = windowWidth;
     WindowHeight = windowHeight;
 }

@@ -19,9 +19,11 @@
 #include "UI/Core/WindowSystem.h"
 #include "Scenes/MainScene.h"
 #include "Render/Renderer/MuRenderer.h"
+#include "Core/Utilities/Log/MuLogger.h"
 
 #include <algorithm>
 #include <array>
+#include <memory>
 
 namespace
 {
@@ -52,6 +54,46 @@ namespace
 std::array<bool, MAX_SPRITES> s_spriteBloomExcluded{};
 // Sprites a RenderSprites pass already drew this frame; a later pass in the same frame draws only newer ones.
 SpriteDrawFlags s_spriteDrawn{};
+// This frame's sprites take the slots from 0 up to this count, in the order they are created.
+int s_spritesUsed = 0;
+// Sprites this frame asked for once every slot was taken; ClearSprites reports them.
+int s_spritesDropped = 0;
+// Whether the last report said frames drop sprites; a frame reports only when that changes.
+bool s_droppingReported = false;
+
+// The slots at the end of this frame's whose sprite ended since (its owner was removed, the map changed) are taken
+// again. Each slot is given back at most once for each time it was taken, so creating stays O(1) on average.
+void ReleaseEndedSlotsAtEnd()
+{
+    while (s_spritesUsed > 0 && !Sprites[s_spritesUsed - 1].Live)
+    {
+        --s_spritesUsed;
+    }
+}
+
+const std::shared_ptr<spdlog::logger>& RenderLog()
+{
+    static const std::shared_ptr<spdlog::logger> logger = mu::log::Get("render");
+    return logger;
+}
+
+// Logs when frames start dropping sprites (with that frame's count) and when they stop, not every frame.
+void ReportDroppedSprites()
+{
+    const bool dropping = s_spritesDropped > 0;
+    if (dropping == s_droppingReported)
+    {
+        return;
+    }
+    s_droppingReported = dropping;
+    if (dropping)
+    {
+        MU_LOG_WARN(RenderLog(), "{} sprites were not created last frame: all {} sprite slots were taken",
+                    s_spritesDropped, MAX_SPRITES);
+        return;
+    }
+    MU_LOG_INFO(RenderLog(), "Every sprite was created again last frame");
+}
 } // namespace
 
 SpriteDrawFlags SpritesDrawnThisFrame()
@@ -66,8 +108,11 @@ void SetSpritesDrawnThisFrame(const SpriteDrawFlags& drawn)
 
 void ClearSprites()
 {
-    for (OBJECT& sprite : Sprites)
-        sprite.Live = false;
+    ReportDroppedSprites();
+    for (int i = 0; i < s_spritesUsed; i++)
+        Sprites[i].Live = false;
+    s_spritesUsed = 0;
+    s_spritesDropped = 0;
 }
 
 void BeginSpriteDraws()
@@ -83,29 +128,30 @@ int CreateSprite(int Type, vec3_t Position, float Scale, vec3_t Light, OBJECT* O
         return false;
     }
 
-    for (int i = 0; i < MAX_SPRITES; i++)
+    ReleaseEndedSlotsAtEnd();
+    if (s_spritesUsed >= MAX_SPRITES)
     {
-        OBJECT* o = &Sprites[i];
-        if (!o->Live)
-        {
-            o->Live = true;
-            Render::Effects::PreviewSlots::Born(Render::Effects::PreviewSlots::List::Sprite, i);
-            o->Type = Type;
-            o->SubType = SubType;
-            o->Owner = Owner;
-            s_spriteBloomExcluded[i] = mu::GetRenderer().IsBloomExcluded();
-            s_spriteDrawn[i] = false;
-            o->AnimationFrame = 1.f;
-            o->Visible = true;
-            o->Scale = Scale;
-            o->Angle[2] = Rotation;
-            VectorCopy(Position, o->Position);
-            VectorCopy(Position, o->StartPosition);
-            VectorCopy(Light, o->Light);
-            return i;
-        }
+        ++s_spritesDropped;
+        return false;
     }
-    return false;
+
+    const int i = s_spritesUsed++;
+    OBJECT* o = &Sprites[i];
+    o->Live = true;
+    Render::Effects::PreviewSlots::Born(Render::Effects::PreviewSlots::List::Sprite, i);
+    o->Type = Type;
+    o->SubType = SubType;
+    o->Owner = Owner;
+    s_spriteBloomExcluded[i] = mu::GetRenderer().IsBloomExcluded();
+    s_spriteDrawn[i] = false;
+    o->AnimationFrame = 1.f;
+    o->Visible = true;
+    o->Scale = Scale;
+    o->Angle[2] = Rotation;
+    VectorCopy(Position, o->Position);
+    VectorCopy(Position, o->StartPosition);
+    VectorCopy(Light, o->Light);
+    return i;
 }
 
 bool IsSpriteBloomExcluded(int sprite)
@@ -214,7 +260,7 @@ void RenderSprites(BYTE byRenderOneMore)
         return;
     }
 
-    for (int i = 0; i < MAX_SPRITES; i++)
+    for (int i = 0; i < s_spritesUsed; i++)
     {
         const OBJECT* o = &Sprites[i];
         // A preview view's sprites are drawn by its view only (design L51).

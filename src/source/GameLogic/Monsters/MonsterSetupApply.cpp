@@ -24,6 +24,8 @@
 #include "Engine/Object/ZzzObject.h"
 #include "Engine/Object/ZzzOpenData.h"
 #include "GameLogic/Pets/GIPetManager.h"
+#include "GameLogic/Skills/SkillEffectMgr.h"
+#include "Render/Effects/EffectBlurs.h"
 #include "Render/Effects/ZzzEffect.h"
 #include "Render/Models/BoneManager.h"
 #include "Render/Models/ZzzBMD.h"
@@ -858,17 +860,40 @@ void ReplayAppear(CHARACTER& character, const MonsterSetup& setup, bool sound)
     RunAppear(character, appear, true);
 }
 
+namespace
+{
+// Ends the effect objects of the table the object owns, through EffectDestructor so what an effect made ends with it.
+void EndOwnedEffects(std::span<OBJECT> effects, const OBJECT& object)
+{
+    for (OBJECT& effect : effects)
+    {
+        if (effect.Live && effect.Owner == &object)
+            EffectDestructor(&effect);
+    }
+}
+
+// Ends the weapon trails of the object's character and the trails that follow the object.
+void EndBlursOf(const OBJECT& object)
+{
+    for (Render::Effects::Blur& blur : Render::Effects::g_blurs)
+    {
+        if (blur.Live && blur.Owner != nullptr && &blur.Owner->Object == &object)
+            blur.Live = false;
+    }
+    RemoveObjectBlurs(const_cast<OBJECT*>(&object));
+}
+} // namespace
+
 void RemoveEffectsOf(const OBJECT& object)
 {
+    // Effects first: their destructors end the joints and blurs they made.
+    EndOwnedEffects(std::span<OBJECT>(Effects, MAX_EFFECTS), object);
+    EndOwnedEffects(std::span<OBJECT>(g_SkillEffects.GetEffect(0), MAX_SKILL_EFFECTS), object);
+    EndBlursOf(object);
     for (int i = 0; i < MAX_JOINTS; ++i)
     {
         if (Joints[i].Live && Joints[i].Target == &object)
             Joints[i].Live = false;
-    }
-    for (int i = 0; i < MAX_EFFECTS; ++i)
-    {
-        if (Effects[i].Live && Effects[i].Owner == &object)
-            Effects[i].Live = false;
     }
     for (int i = 0; i < MAX_PARTICLES; ++i)
     {

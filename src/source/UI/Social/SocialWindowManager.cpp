@@ -31,8 +31,13 @@
 #include "Render/Text/CUIRenderText.h"
 #include "Render/Text/TextWrap.h"
 #include "Core/Input/ImeInput.h"
+#include "Core/Utilities/Log/MuLogger.h"
+#include "Network/IncomingPacketQueue.h"
 
-
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
 
 extern int	 g_iChatInputType;
 extern DWORD g_dwActiveUIID;
@@ -819,9 +824,33 @@ std::wstring CUIBaseWindow::TakeReturnText()
     return text;
 }
 
-void ReceiveChatRoomConnectResult(DWORD dwWindowUIID, const BYTE* ReceiveBuffer)
+namespace
 {
-    auto Data = (LPFS_CHAT_JOIN_RESULT)ReceiveBuffer;
+// The C1/C3 header and the head code of a C2/C4 one: every chat-room packet has at least this much.
+constexpr int MinChatRoomPacketSize = 4;
+// A chat text's header, index and message length, before its message.
+constexpr int ChatTextHeaderSize = static_cast<int>(offsetof(FS_CHAT_TEXT, Msg));
+
+ChatRoomTranslationObserver s_translationObserver = nullptr;
+
+template <typename Message> bool Holds(int size)
+{
+    return size >= static_cast<int>(sizeof(Message));
+}
+
+int ChatRoomHeadCode(const BYTE* ReceiveBuffer)
+{
+    const bool isC1C3 = ReceiveBuffer[0] % 2 == 1;
+    return isC1C3 ? ReceiveBuffer[2] : ReceiveBuffer[3];
+}
+} // namespace
+
+bool ReceiveChatRoomConnectResult(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size)
+{
+    if (!Holds<FS_CHAT_JOIN_RESULT>(Size))
+        return false;
+
+    const auto* Data = reinterpret_cast<const FS_CHAT_JOIN_RESULT*>(ReceiveBuffer);
     switch (Data->Result)
     {
     case 0x00:
@@ -832,13 +861,18 @@ void ReceiveChatRoomConnectResult(DWORD dwWindowUIID, const BYTE* ReceiveBuffer)
     default:
         break;
     };
+    return true;
 }
 
-void ReceiveChatRoomUserStateChange(DWORD dwWindowUIID, const BYTE* ReceiveBuffer)
+bool ReceiveChatRoomUserStateChange(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size)
 {
-    auto Data = (LPFS_CHAT_CHANGE_STATE)ReceiveBuffer;
+    if (!Holds<FS_CHAT_CHANGE_STATE>(Size))
+        return false;
+
+    const auto* Data = reinterpret_cast<const FS_CHAT_CHANGE_STATE*>(ReceiveBuffer);
     auto* pChatWindow = (CUIChatWindow*)g_pWindowMgr->GetWindow(dwWindowUIID);
-    if (pChatWindow == NULL) return;
+    if (pChatWindow == NULL)
+        return true;
     wchar_t szName[MAX_USERNAME_SIZE + 1] = { 0 };
     CMultiLanguage::ConvertFromUtf8(szName, Data->Name, MAX_USERNAME_SIZE);
     szName[MAX_USERNAME_SIZE] = '\0';
@@ -863,43 +897,59 @@ void ReceiveChatRoomUserStateChange(DWORD dwWindowUIID, const BYTE* ReceiveBuffe
         pChatWindow->RemoveChatPal(szName);
         break;
     default:
-        return;
-        break;
+        return true;
     };
     if (pChatWindow->GetShowType() == 2)
         pChatWindow->UpdateInvitePalList();
+    return true;
 }
 
-void ReceiveChatRoomUserList(DWORD dwWindowUIID, const BYTE* ReceiveBuffer)
+bool ReceiveChatRoomUserList(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size)
 {
+    if (!Holds<FS_CHAT_USERLIST_HEADER>(Size))
+        return false;
+
+    const auto* Header = reinterpret_cast<const FS_CHAT_USERLIST_HEADER*>(ReceiveBuffer);
+    const int listSize =
+        static_cast<int>(sizeof(FS_CHAT_USERLIST_HEADER) + Header->Count * sizeof(FS_CHAT_USERLIST_DATA));
+    if (Size < listSize)
+        return false;
+
     // The only handler here that used the window without checking it, and it looked it up once
     // per name rather than once.
     auto* pChatWindow = (CUIChatWindow*)g_pWindowMgr->GetWindow(dwWindowUIID);
-    if (pChatWindow == NULL) return;
+    if (pChatWindow == NULL)
+        return true;
 
-    auto Header = (LPFS_CHAT_USERLIST_HEADER)ReceiveBuffer;
     int iMoveOffset = sizeof(FS_CHAT_USERLIST_HEADER);
     wchar_t szName[MAX_USERNAME_SIZE + 1] = { 0 };
     for (int i = 0; i < Header->Count; ++i)
     {
-        auto Data = (LPFS_CHAT_USERLIST_DATA)(ReceiveBuffer + iMoveOffset);
+        const auto* Data = reinterpret_cast<const FS_CHAT_USERLIST_DATA*>(ReceiveBuffer + iMoveOffset);
         CMultiLanguage::ConvertFromUtf8(szName, Data->Name, MAX_USERNAME_SIZE);
         szName[MAX_USERNAME_SIZE] = '\0';
         pChatWindow->AddChatPal(szName, Data->Index, 0);
         iMoveOffset += sizeof(FS_CHAT_USERLIST_DATA);
     }
+    return true;
 }
 
-void ReceiveChatRoomChatText(DWORD dwWindowUIID, const BYTE* ReceiveBuffer)
+bool ReceiveChatRoomChatText(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size)
 {
-    auto Data = (LPFS_CHAT_TEXT)ReceiveBuffer;
+    if (Size < ChatTextHeaderSize)
+        return false;
+
+    // The message is as long as MsgSize says, not as long as FS_CHAT_TEXT::Msg.
+    const auto* Data = reinterpret_cast<const FS_CHAT_TEXT*>(ReceiveBuffer);
+    if (Data->MsgSize >= MAX_CHATROOM_TEXT_LENGTH || Size < ChatTextHeaderSize + Data->MsgSize)
+        return false;
+
     auto* pChatWindow = (CUIChatWindow*)g_pWindowMgr->GetWindow(dwWindowUIID);
-    if (pChatWindow == NULL) return;
+    if (pChatWindow == NULL)
+        return true;
 
     char temp[MAX_CHATROOM_TEXT_LENGTH] = { };
-    if (Data->MsgSize >= MAX_CHATROOM_TEXT_LENGTH) return;
-
-    memcpy(temp, Data->Msg, Data->MsgSize);
+    memcpy(temp, ReceiveBuffer + ChatTextHeaderSize, Data->MsgSize);
     BuxConvert((LPBYTE)temp, Data->MsgSize);
 
     wchar_t chatMessage[MAX_CHATROOM_TEXT_LENGTH] = { };
@@ -920,78 +970,102 @@ void ReceiveChatRoomChatText(DWORD dwWindowUIID, const BYTE* ReceiveBuffer)
         g_pFriendMenu->SetNewChatAlert(dwWindowUIID);
     }
     pChatWindow->AddChatText(Data->Index, chatMessage, 3, 0);
+    return true;
 }
 
-void ReceiveChatRoomNoticeText(DWORD dwWindowUIID, const BYTE* ReceiveBuffer)
+bool ReceiveChatRoomNoticeText(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size)
 {
-    auto Data = (LPFS_CHAT_TEXT)ReceiveBuffer;
-    Data->Msg[99] = '\0';
-    if (Data->Msg[0] == '\0')
-    {
-        return;
-    }
+    if (Size < ChatTextHeaderSize)
+        return false;
 
-    wchar_t message[sizeof Data->Msg]{};
-    CMultiLanguage::ConvertFromUtf8(message, Data->Msg, sizeof Data->Msg);
+    // Into a copy, never into the received buffer: the notice ends with the packet or one byte short of
+    // FS_CHAT_TEXT::Msg, whichever comes first.
+    char notice[sizeof FS_CHAT_TEXT::Msg]{};
+    const int noticeLength = std::min(Size - ChatTextHeaderSize, static_cast<int>(sizeof notice) - 1);
+    memcpy(notice, ReceiveBuffer + ChatTextHeaderSize, noticeLength);
+    if (notice[0] == '\0')
+        return true;
+
+    wchar_t message[sizeof notice]{};
+    CMultiLanguage::ConvertFromUtf8(message, notice, sizeof notice);
     g_pSystemLogBox->AddText(message, mu::ui::window::TYPE_SYSTEM_MESSAGE);
+    return true;
+}
+
+void SetChatRoomTranslationObserverForTest(ChatRoomTranslationObserver observer)
+{
+    s_translationObserver = observer;
 }
 
 void TranslateChattingProtocol(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, int Size)
 {
-    if (Size < 4)
+    if (s_translationObserver != nullptr)
+        s_translationObserver(dwWindowUIID, ReceiveBuffer, Size);
+
+    if (Size < MinChatRoomPacketSize)
     {
         return;
     }
 
-    int HeadCode;
-    BOOL bIsC1C3 = ReceiveBuffer[0] % 2 == 1;
-    if (bIsC1C3) // C1 and C3
-    {
-        HeadCode = ReceiveBuffer[2];
-    }
-    else
-    {
-        HeadCode = ReceiveBuffer[3];
-    }
-
+    bool read = true;
+    const int HeadCode = ChatRoomHeadCode(ReceiveBuffer);
     switch (HeadCode)
     {
     case 0x00:
-        ReceiveChatRoomConnectResult(dwWindowUIID, ReceiveBuffer);
+        read = ReceiveChatRoomConnectResult(dwWindowUIID, ReceiveBuffer, Size);
         break;
     case 0x01:
-        ReceiveChatRoomUserStateChange(dwWindowUIID, ReceiveBuffer);
+        read = ReceiveChatRoomUserStateChange(dwWindowUIID, ReceiveBuffer, Size);
         break;
     case 0x02:
-        ReceiveChatRoomUserList(dwWindowUIID, ReceiveBuffer);
+        read = ReceiveChatRoomUserList(dwWindowUIID, ReceiveBuffer, Size);
         break;
     case 0x04:
-        ReceiveChatRoomChatText(dwWindowUIID, ReceiveBuffer);
+        read = ReceiveChatRoomChatText(dwWindowUIID, ReceiveBuffer, Size);
         break;
     case 0x0D:
-        ReceiveChatRoomNoticeText(dwWindowUIID, ReceiveBuffer);
+        read = ReceiveChatRoomNoticeText(dwWindowUIID, ReceiveBuffer, Size);
         break;
     default:
         break;
     }
+
+    if (!read)
+        mu::log::Get("network")->warn("Chat: dropped packet 0x{:02X} of {} bytes", HeadCode, Size);
 }
 
 void CUIChatWindow::HandlePacketS(int32_t handle, const BYTE* ReceiveBuffer, int32_t Size)
 {
-    // find() was dereferenced unguarded. The Connection registers this callback from its own
-    // constructor, before ConnectToChatServer() below records the handle, so a packet arriving in
-    // that window read end() -- and so did one arriving for a room already closed.
-    DWORD windowUiid = 0;
-    {
-        const std::lock_guard lock(ConnectionHandleToWindowUuidMutex);
-        const auto found = ConnectionHandleToWindowUuid.find(handle);
-        if (found != ConnectionHandleToWindowUuid.end())
-            windowUiid = found->second;
-    }
-
-    if (windowUiid == 0)
+    // Only the copy: the buffer belongs to the managed receive loop, and the windows, dialogs and logs a packet
+    // changes belong to the main thread, which translates it when it drains the queue.
+    if (ReceiveBuffer == nullptr || Size <= 0)
         return;
-    TranslateChattingProtocol(windowUiid, ReceiveBuffer, Size);
+
+    auto packet = std::make_unique<PacketInfo>();
+    packet->ReceiveBuffer = std::make_unique<std::uint8_t[]>(Size);
+    std::copy_n(ReceiveBuffer, Size, packet->ReceiveBuffer.get());
+    packet->ConnectionHandle = handle;
+    packet->Size = Size;
+    Network::IncomingPacketQueue::Instance().Push(std::move(packet));
+}
+
+DWORD CUIChatWindow::FindRoomWindow(int32_t connectionHandle)
+{
+    const std::lock_guard lock(ConnectionHandleToWindowUuidMutex);
+    const auto found = ConnectionHandleToWindowUuid.find(connectionHandle);
+    return found != ConnectionHandleToWindowUuid.end() ? found->second : 0;
+}
+
+void CUIChatWindow::BindConnection(int32_t connectionHandle, DWORD windowUiid)
+{
+    const std::lock_guard lock(ConnectionHandleToWindowUuidMutex);
+    ConnectionHandleToWindowUuid[connectionHandle] = windowUiid;
+}
+
+void CUIChatWindow::UnbindWindow(DWORD windowUiid)
+{
+    const std::lock_guard lock(ConnectionHandleToWindowUuidMutex);
+    std::erase_if(ConnectionHandleToWindowUuid, [windowUiid](const auto& entry) { return entry.second == windowUiid; });
 }
 
 void CUIChatWindow::ConnectToChatServer(const wchar_t* pszIP, DWORD dwRoomNumber, DWORD dwTicket)
@@ -1007,10 +1081,8 @@ void CUIChatWindow::ConnectToChatServer(const wchar_t* pszIP, DWORD dwRoomNumber
         return;
     }
 
-    {
-        const std::lock_guard lock(ConnectionHandleToWindowUuidMutex);
-        ConnectionHandleToWindowUuid[_connection->GetHandle()] = this->GetUIID();
-    }
+    // On the main thread, like the queue's drain: a packet the connection queued before this is looked up after it.
+    BindConnection(_connection->GetHandle(), GetUIID());
     _connection->ToChatServer()->SendAuthenticateExt(dwRoomNumber, dwTicket);
 }
 
@@ -1025,13 +1097,8 @@ void CUIChatWindow::DisconnectToChatServer()
         }
 
         // Before the connection goes: this entry used to outlive the window, so a late packet on
-        // the handle still resolved to the UIID of a window that no longer exists. Erase by window,
-        // not by GetHandle(): the handle reads 0 once the server has closed the connection.
-        {
-            const std::lock_guard lock(ConnectionHandleToWindowUuidMutex);
-            std::erase_if(ConnectionHandleToWindowUuid,
-                          [uiid = GetUIID()](const auto& entry) { return entry.second == uiid; });
-        }
+        // the handle still resolved to the UIID of a window that no longer exists.
+        UnbindWindow(GetUIID());
 
         delete _connection;
         _connection = nullptr;

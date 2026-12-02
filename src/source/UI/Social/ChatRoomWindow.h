@@ -9,14 +9,21 @@
 
 class CUIChatWindow : public CUIBaseWindow
 {
-    static void HandlePacketS(int32_t handle, const BYTE* ReceiveBuffer, int32_t Size);
-    // HandlePacketS reads the map on a connection's thread-pool thread while windows add and
-    // remove their entries on the main thread.
+    // The game binds, unbinds and looks rooms up on the main thread; the lock keeps the map whole for any other caller.
     inline static std::mutex ConnectionHandleToWindowUuidMutex;
     inline static std::map<int32_t, DWORD> ConnectionHandleToWindowUuid = {};
     Connection* _connection;
 
 public:
+    // A chat-room connection's receive callback, on the connection's thread-pool thread: it copies the packet into the
+    // incoming packet queue and touches nothing else. The main thread translates it (ChatRoomPackets::DispatchQueued).
+    static void HandlePacketS(int32_t handle, const BYTE* ReceiveBuffer, int32_t Size);
+    // The UIID of the room window reading this connection, or 0 when no open room reads it.
+    static DWORD FindRoomWindow(int32_t connectionHandle);
+    static void BindConnection(int32_t connectionHandle, DWORD windowUiid);
+    // By window, not by handle: a connection the server closed reads handle 0.
+    static void UnbindWindow(DWORD windowUiid);
+
     CUIChatWindow();
     virtual ~CUIChatWindow();
 

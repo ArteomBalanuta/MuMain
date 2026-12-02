@@ -299,30 +299,26 @@ void Render::Sprites::SetGpuUploadsSkipped(bool skipped)
 
 GLuint CGlobalBitmap::LoadImage(const std::wstring& filename, GLuint uiFilter, GLuint uiWrapMode)
 {
-    BITMAP_t* pBitmap = FindTexture(filename);
-    if (pBitmap)
+    // Shared with the same sampler: a model that asks for GL_CLAMP_TO_EDGE must not get a GL_REPEAT copy. A file
+    // preloaded into a fixed slot is shared with any sampler, so its role (hair tinting, reference counts) holds.
+    if (BITMAP_t* pBitmap = FindSharedTexture(filename, uiFilter, uiWrapMode))
     {
-        if (pBitmap->Ref > 0)
+        // A reference count that wrapped to zero is not shared.
+        if (pBitmap->Ref == 0)
         {
-            if (0 == _wcsicmp(pBitmap->FileName, filename.c_str()))
-            {
-                pBitmap->Ref++;
-
-                return pBitmap->BitmapIndex;
-            }
+            return BITMAP_UNKNOWN;
         }
+        pBitmap->Ref++;
+        return pBitmap->BitmapIndex;
     }
-    else
+
+    GLuint uiNewTextureIndex = GenerateTextureIndex();
+    if (false == LoadImage(uiNewTextureIndex, filename, uiFilter, uiWrapMode))
     {
-        GLuint uiNewTextureIndex = GenerateTextureIndex();
-        if (true == LoadImage(uiNewTextureIndex, filename, uiFilter, uiWrapMode))
-        {
-            m_listNonamedIndex.push_back(uiNewTextureIndex);
-
-            return uiNewTextureIndex;
-        }
+        return BITMAP_UNKNOWN;
     }
-    return BITMAP_UNKNOWN;
+    m_listNonamedIndex.push_back(uiNewTextureIndex);
+    return uiNewTextureIndex;
 }
 GLuint CGlobalBitmap::LoadImageExclusive(const std::wstring& filename, GLuint uiFilter, GLuint uiWrapMode,
                                          bool padToPowerOfTwo, bool premultiplyAlpha)
@@ -455,6 +451,7 @@ void CGlobalBitmap::UnloadImage(GLuint uiBitmapIndex, bool bForce)
 
             m_dwUsedTextureMemory -= pBitmap->UploadedBytes;
 
+            RemoveFromNameIndex(*pBitmap);
             m_mapBitmap.erase(mi);
 #ifdef _EDITOR
             m_loadWorlds.erase(uiBitmapIndex);
@@ -540,6 +537,7 @@ void CGlobalBitmap::UnloadAllImages()
     }
 
     m_mapBitmap.clear();
+    m_indicesByName.clear();
 #ifdef _EDITOR
     m_loadWorlds.clear();
 #endif
@@ -980,6 +978,8 @@ bool CGlobalBitmap::CommitBitmap(std::unique_ptr<BITMAP_t> bitmap, std::span<con
         return false;
     }
     bitmap->UploadedBytes = UploadedBytes(width, height);
+    bitmap->linearFilter = MapGLFilterToSDL(uiFilter) == SDL_GPU_FILTER_LINEAR;
+    bitmap->wrapRepeat = MapGLWrapToSDL(uiWrapMode) == SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
     if (!keepPixels)
     {
         ReleaseUploadedPixels(*bitmap);
@@ -990,7 +990,8 @@ bool CGlobalBitmap::CommitBitmap(std::unique_ptr<BITMAP_t> bitmap, std::span<con
     SDL_GPUSampler* rawSampler = bitmap->sdlSampler;
     const BITMAP_t& loaded = *bitmap;
     const std::uint32_t uploadedBytes = bitmap->UploadedBytes;
-    m_mapBitmap.insert(type_bitmap_map::value_type(uiBitmapIndex, std::move(bitmap)));
+    const auto entry = m_mapBitmap.insert(type_bitmap_map::value_type(uiBitmapIndex, std::move(bitmap))).first;
+    AddToNameIndex(*entry->second);
     mu::RegisterTexture(uiBitmapIndex, rawTexture);
     mu::RegisterSampler(uiBitmapIndex, rawSampler);
     RegisterFilteredSampler(loaded);

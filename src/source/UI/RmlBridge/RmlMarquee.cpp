@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "UI/RmlBridge/RmlMarquee.h"
 
+#include "UI/RmlBridge/RmlClassTracker.h"
 #include "UI/RmlBridge/RmlPointer.h"
 
 #include <RmlUi/Core.h>
@@ -131,14 +132,11 @@ void UpdateElement(Rml::Element* element, double now)
     element->SetScrollLeft(Offset(now - state.hoverStart, overflow));
 }
 
-void UpdateSubtree(Rml::Element* element, double now)
+// Never destroyed: Rml::Shutdown() may still notify it at exit.
+RmlClassTracker& MarqueeElements()
 {
-    if (element->GetComputedValues().display() == Rml::Style::Display::None)
-        return;
-    if (element->IsClassSet(kMarqueeClass))
-        UpdateElement(element, now);
-    for (int i = 0; i < element->GetNumChildren(); ++i)
-        UpdateSubtree(element->GetChild(i), now);
+    static auto* tracker = new RmlClassTracker(kMarqueeClass);
+    return *tracker;
 }
 } // namespace
 
@@ -148,11 +146,11 @@ void UpdateMarquees(Rml::Context* context)
         return;
 
     const double now = Rml::GetSystemInterface()->GetElapsedTime();
-    for (int i = 0; i < context->GetNumDocuments(); ++i)
+    RmlClassTracker& tracker = MarqueeElements();
+    for (Rml::Element* element : tracker.Elements())
     {
-        Rml::ElementDocument* document = context->GetDocument(i);
-        if (document->IsVisible())
-            UpdateSubtree(document, now);
+        if (tracker.ShownDocument(element, context) != nullptr)
+            UpdateElement(element, now);
     }
     std::erase_if(States(), [](const auto& entry) { return entry.second.element.get() != entry.first; });
 }

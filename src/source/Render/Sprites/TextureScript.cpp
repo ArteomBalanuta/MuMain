@@ -4,6 +4,12 @@
 #include "stdafx.h"
 #include "Render/Sprites/TextureScript.h"
 
+namespace
+{
+// A texture name is stored in this many bytes, which need not end in a NUL.
+constexpr std::size_t TextureNameSize = 32;
+} // namespace
+
 void TextureScript::setScript(const TextureScript& rhs)
 {
     m_bBright = rhs.m_bBright;
@@ -19,9 +25,11 @@ bool TextureScriptParsing::parsingTScriptA(char* filename)
     char  str[] = "RHSN";
     char* strDest;
     char* strTokenFile;
-    char  strFileName[32];
+    char  strFileName[TextureNameSize + 1];
 
-    memcpy(strFileName, filename, 32);
+    const std::size_t nameLength = strnlen(filename, TextureNameSize);
+    memcpy(strFileName, filename, nameLength);
+    strFileName[nameLength] = '\0';
     strTokenFile = strchr(strFileName, ch);
     if (strTokenFile != NULL)
     {
@@ -76,7 +84,7 @@ bool TextureScriptParsing::parsingTScriptA(char* filename)
                 default:
                     m_bBeScript = false;
 #ifdef PJH_ADD_PANDA_CHANGERING
-                    if (strcmp("mu_rgb_lights.jpg", filename) == 0)
+                    if (strncmp("mu_rgb_lights.jpg", filename, TextureNameSize) == 0)
                     {
                         m_bBright = true;
                         m_bBeScript = true;

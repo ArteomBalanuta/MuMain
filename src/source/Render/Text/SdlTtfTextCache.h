@@ -3,13 +3,16 @@
 #include <SDL3_ttf/SDL_ttf.h>
 
 #include <cstddef>
+#include <list>
 #include <memory>
 #include <string>
 #include <string_view>
-#include <vector>
+#include <unordered_map>
 
 namespace Render::Text
 {
+// Keeps the layouts of the most recently used (font, text) pairs. A returned text stays valid until the next Prepare,
+// Reset or Clear; when the cache is full, Prepare destroys only the least recently used entry.
 class SdlTtfTextCache final
 {
 public:
@@ -42,8 +45,28 @@ private:
         int height = 0;
     };
 
+    // The index key views the string of its entry; list nodes never move, so the view lives as long as the entry.
+    struct Key
+    {
+        TTF_Font* font = nullptr;
+        std::string_view utf8;
+
+        bool operator==(const Key&) const = default;
+    };
+
+    struct KeyHash
+    {
+        std::size_t operator()(const Key& key) const noexcept;
+    };
+
+    using EntryList = std::list<Entry>;
+
+    PreparedText Insert(TTF_Font* font, std::string_view utf8, TextOwner text, int width, int height);
+    void EvictLeastRecentlyUsed();
+
     TTF_TextEngine* m_engine = nullptr;
     std::size_t m_capacity = 0;
-    std::vector<Entry> m_entries;
+    EntryList m_entries; // most recently used first
+    std::unordered_map<Key, EntryList::iterator, KeyHash> m_index;
 };
 }

@@ -590,6 +590,23 @@ static void UpdateLoginAndCharacterScenes()
     CSceneUICoordinator::Instance().Update(dDeltaTick);
 }
 
+int TakeWaterTextureSteps(double now, double& lastChange)
+{
+    constexpr double stepMs = 1000.0 / REFERENCE_FPS;
+    const double elapsed = now - lastChange;
+    if (elapsed < stepMs)
+        return 0;
+
+    const int steps = static_cast<int>(std::floor(elapsed / stepMs));
+    lastChange += steps * stepMs;
+    return steps;
+}
+
+int AdvanceWaterTexture(int texture, int steps)
+{
+    return (texture + steps % WaterTextureCount) % WaterTextureCount;
+}
+
 /**
  * @brief Updates water animation texture cycling.
  *
@@ -597,16 +614,10 @@ static void UpdateLoginAndCharacterScenes()
  */
 static void UpdateWaterAnimation()
 {
-    constexpr int NumberOfWaterTextures = 32;
-    const double timePerFrame = 1000 / REFERENCE_FPS;
-    auto time_since_last_render = g_frameTiming.GetCurrentTickCount() - g_frameTiming.GetLastWaterChange();
-    while (time_since_last_render > timePerFrame)
-    {
-        WaterTextureNumber++;
-        WaterTextureNumber %= NumberOfWaterTextures;
-        time_since_last_render -= timePerFrame;
-        g_frameTiming.SetLastWaterChange(g_frameTiming.GetCurrentTickCount());
-    }
+    double lastChange = g_frameTiming.GetLastWaterChange();
+    const int steps = TakeWaterTextureSteps(g_frameTiming.GetCurrentTickCount(), lastChange);
+    g_frameTiming.SetLastWaterChange(lastChange);
+    WaterTextureNumber = AdvanceWaterTexture(WaterTextureNumber, steps);
 }
 
 /**

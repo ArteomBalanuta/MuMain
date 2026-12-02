@@ -232,3 +232,43 @@ mu_add_test(
         test_key_configuration_gate.cpp
         ${CMAKE_SOURCE_DIR}/src/source/GameLogic/KeyConfiguration/KeyConfigurationGate.cpp
 )
+
+# A character slot freed and filled again does not hand the old character's effects to the new one.
+mu_add_test(
+    NAME character_slot_effects_tests
+    SOURCES
+        test_character_slot_effects.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp
+    LINK_LIBS
+        MuClient
+)
+
+# Releasing a pet object ends the effects bound to it before the object is freed.
+mu_add_test(
+    NAME pet_release_effects_tests
+    SOURCES
+        test_pet_release_effects.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp
+    LINK_LIBS
+        MuClient
+)
+
+# Skill delays, the water texture animation and the camera frustum cache at any frame rate.
+mu_add_test(
+    NAME frame_timing_tests
+    SOURCES
+        test_frame_timing.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp
+    LINK_LIBS
+        MuClient
+)
+
+# Cloth and water ripples step at the 25 FPS reference rate at any frame rate.
+mu_add_test(
+    NAME reference_rate_simulation_tests
+    SOURCES
+        test_reference_rate_simulation.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp
+    LINK_LIBS
+        MuClient
+)

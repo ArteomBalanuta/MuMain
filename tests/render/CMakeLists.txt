@@ -484,3 +484,16 @@ mu_add_test(
         ${CMAKE_SOURCE_DIR}/tests/data/ClientFolderScope.cpp
     LINK_LIBS MuClient
 )
+
+# BMD::Open2 rejects a model body whose counts or indices do not fit; the shipped models still open.
+mu_add_test(
+    NAME bmd_open_bounds_tests
+    SOURCES
+        test_bmd_open_bounds.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp
+    LINK_LIBS
+        MuClient
+)
+target_compile_definitions(bmd_open_bounds_tests PRIVATE
+    MU_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/src/bin/Data"
+)

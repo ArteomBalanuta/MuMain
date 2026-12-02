@@ -18,6 +18,7 @@
 #include <type_traits>
 #include <limits>
 #include <set>
+#include <string>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -37,10 +38,12 @@
 #include "Render/Textures/ZzzTexture.h"
 #include "Engine/AI/ZzzAI.h"
 #include "SMD.h"
+#include "BmdBodyReader.h"
 #include "BmdModulusCipher.h"
 #include "Render/Effects/ZzzEffect.h"
 #include "Core/Utilities/Log/ErrorReport.h"
 #include "Core/Utilities/Log/MuLogger.h"
+#include "Core/Text/Utf8.h"
 #include "Camera/CameraState.h"
 
 #include "Camera/CameraMove.h"
@@ -3627,39 +3630,11 @@ void BMD::FindTriangleForEdge(int iMesh, int iTri1, int iIndex11)
 //#endif //USE_SHADOWVOLUME
 
 
-class BMDReader {
-public:
-    BMDReader(unsigned char* data, size_t size) : data(data), size(size), ptr(0) {}
-
-    void Skip(size_t bytes) { ptr += bytes; }
-
-    template <typename T>
-    T Read() {
-        T value;
-        memcpy(&value, data + ptr, sizeof(T));
-        ptr += sizeof(T);
-        return value;
-    }
-
-    void ReadBytes(void* dst, size_t count) {
-        memcpy(dst, data + ptr, count);
-        ptr += count;
-    }
-
-    size_t Tell() const { return ptr; }
-    unsigned char* GetPointer() const { return data + ptr; }
-
-private:
-    unsigned char* data;
-    size_t size;
-    size_t ptr;
-};
-
 namespace
 {
 // Decrypts the payload of a version 14 model, which follows the int32 payload size at ptr, in place.
-// On success, ptr points to the decrypted model data.
-bool DecryptModulusBody(unsigned char* fileData, int fileSize, int& ptr)
+// On success, ptr points to the decrypted model data and bodyEnd just past it.
+bool DecryptModulusBody(unsigned char* fileData, int fileSize, int& ptr, int& bodyEnd)
 {
     std::int32_t payloadSize = 0;
     if (fileSize - ptr < static_cast<int>(sizeof(payloadSize)))
@@ -3681,6 +3656,7 @@ bool DecryptModulusBody(unsigned char* fileData, int fileSize, int& ptr)
     }
 
     ptr = payloadStart + static_cast<int>(Render::Models::BmdModulusCipher::BodyOffset);
+    bodyEnd = payloadStart + payloadSize;
     return true;
 }
 } // namespace
@@ -3783,6 +3759,353 @@ void FindHeadTurnBones(const BMD& model, short (&found)[4])
 }
 } // namespace
 
+namespace
+{
+using Render::Models::BmdBodyReader;
+
+constexpr std::size_t ModelNameSize = 32;
+constexpr std::size_t TextureNameSize = 32;
+constexpr std::size_t BoneNameSize = 32;
+// The renderer draws three corners of every face.
+constexpr int FaceCorners = 3;
+// The parent of a bone at the root of the skeleton.
+constexpr int RootParent = -1;
+
+struct ModelCounts
+{
+    short meshes = 0;
+    short bones = 0;
+    short actions = 0;
+};
+
+// A mesh's counts and texture as they are stored.
+struct StoredMeshHead
+{
+    short vertices;
+    short normals;
+    short texCoords;
+    short triangles;
+    short texture;
+};
+static_assert(sizeof(StoredMeshHead) == 5 * sizeof(short), "stored without padding");
+
+bool CheckCount(const char* what, int count, int limit, std::string& refusal)
+{
+    if (count >= 0 && count <= limit)
+    {
+        return true;
+    }
+    refusal = std::string(what) + " " + std::to_string(count) + " is outside 0.." + std::to_string(limit);
+    return false;
+}
+
+bool CheckIndex(const char* what, int index, int first, int end, std::string& refusal)
+{
+    if (index >= first && index < end)
+    {
+        return true;
+    }
+    refusal = std::string(what) + " " + std::to_string(index) + " is outside [" + std::to_string(first) + ", " +
+              std::to_string(end) + ")";
+    return false;
+}
+
+// A name stored in StoredSize bytes that need not hold a NUL, read as the C string the client takes names for: a field
+// larger than the stored bytes keeps all of them, one of the same size keeps all but its last byte.
+template <std::size_t StoredSize, std::size_t FieldSize> bool ReadName(BmdBodyReader& body, char (&field)[FieldSize])
+{
+    static_assert(StoredSize <= FieldSize, "a stored name fits its field");
+    constexpr std::size_t End = StoredSize < FieldSize ? StoredSize : FieldSize - 1;
+    if (!body.ReadBytes(field, StoredSize))
+    {
+        return false;
+    }
+    field[End] = '\0';
+    return true;
+}
+
+// The name and counts at the head of a body. The renderer's tables hold MAX_MESH meshes and MAX_BONES bones.
+bool ReadModelCounts(BmdBodyReader& body, decltype(BMD::Name)& name, ModelCounts& counts, std::string& refusal)
+{
+    if (!ReadName<ModelNameSize>(body, name) || !body.Read(counts.meshes) || !body.Read(counts.bones) ||
+        !body.Read(counts.actions))
+    {
+        refusal = "the body ends before its counts";
+        return false;
+    }
+    return CheckCount("mesh count", counts.meshes, MAX_MESH, refusal) &&
+           CheckCount("bone count", counts.bones, MAX_BONES, refusal) &&
+           CheckCount("action count", counts.actions, SHRT_MAX, refusal);
+}
+
+// A mesh's counts, which index the renderer's per-mesh tables of MAX_VERTICES entries (a face takes three of its
+// draw arrays' MAX_VERTICES * 3), and its texture, one of the model's, one per mesh.
+bool ReadMeshHead(BmdBodyReader& body, int meshCount, Mesh_t& mesh, std::string& refusal)
+{
+    StoredMeshHead head;
+    if (!body.Read(head))
+    {
+        refusal = "the body ends before its counts";
+        return false;
+    }
+    if (!CheckCount("vertex count", head.vertices, MAX_VERTICES, refusal) ||
+        !CheckCount("normal count", head.normals, MAX_VERTICES, refusal) ||
+        !CheckCount("texture coordinate count", head.texCoords, MAX_VERTICES, refusal) ||
+        !CheckCount("face count", head.triangles, MAX_VERTICES, refusal) ||
+        !CheckIndex("texture", head.texture, 0, meshCount, refusal))
+    {
+        return false;
+    }
+    mesh.NumVertices = head.vertices;
+    mesh.NumNormals = head.normals;
+    mesh.NumTexCoords = head.texCoords;
+    mesh.NumTriangles = head.triangles;
+    mesh.Texture = head.texture;
+    mesh.NoneBlendMesh = false;
+    return true;
+}
+
+// A few shipped models give some vertices bone -8888; every per-bone table is indexed by it.
+void KeepVerticesOnBones(Mesh_t& mesh, int boneCount)
+{
+    const auto onBone = [boneCount](short node) { return node >= 0 && node < boneCount ? node : short{0}; };
+    for (int j = 0; j < mesh.NumVertices; ++j)
+        mesh.Vertices[j].Node = onBone(mesh.Vertices[j].Node);
+    for (int j = 0; j < mesh.NumNormals; ++j)
+        mesh.Normals[j].Node = onBone(mesh.Normals[j].Node);
+}
+
+bool CheckFace(const Triangle_t& face, const Mesh_t& mesh, std::string& refusal)
+{
+    if (face.Polygon != FaceCorners)
+    {
+        refusal = "a face has " + std::to_string(face.Polygon) + " corners";
+        return false;
+    }
+    for (int k = 0; k < FaceCorners; ++k)
+    {
+        if (!CheckIndex("vertex index", face.VertexIndex[k], 0, mesh.NumVertices, refusal) ||
+            !CheckIndex("normal index", face.NormalIndex[k], 0, mesh.NumNormals, refusal) ||
+            !CheckIndex("texture coordinate index", face.TexCoordIndex[k], 0, mesh.NumTexCoords, refusal))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// A face stores a fourth corner it does not draw, and the collision test indexes the mesh's vertices by it.
+void ClearUnusedCorner(Triangle_t& face)
+{
+    static_assert(std::extent_v<decltype(Triangle_t::VertexIndex)> == FaceCorners + 1, "one corner is unused");
+    face.VertexIndex[FaceCorners] = 0;
+    face.NormalIndex[FaceCorners] = 0;
+    face.TexCoordIndex[FaceCorners] = 0;
+}
+
+// A stored face has no edge neighbours; the bytes where a Triangle_t keeps them hold light map coordinates.
+void ClearEdges(Triangle_t& face)
+{
+    for (short& edge : face.EdgeTriangleIndex)
+    {
+        edge = -1;
+    }
+    face.Front = false;
+}
+
+// Faces are stored with light map coordinates; the model keeps the leading Triangle_t part of each.
+bool ReadFaces(BmdBodyReader& body, Mesh_t& mesh, std::string& refusal)
+{
+    static_assert(sizeof(Triangle_t) <= sizeof(Triangle_t2), "a face keeps the start of what is stored");
+    for (int j = 0; j < mesh.NumTriangles; ++j)
+    {
+        Triangle_t2 stored;
+        if (!body.Read(stored))
+        {
+            refusal = "the body ends in its faces";
+            return false;
+        }
+        std::memcpy(&mesh.Triangles[j], &stored, sizeof(Triangle_t));
+        if (!CheckFace(mesh.Triangles[j], mesh, refusal))
+        {
+            return false;
+        }
+        ClearUnusedCorner(mesh.Triangles[j]);
+        ClearEdges(mesh.Triangles[j]);
+    }
+    return true;
+}
+
+void AttachTextureScript(Mesh_t& mesh, char* textureName)
+{
+    TextureScriptParsing script;
+    if (script.parsingTScriptA(textureName))
+    {
+        mesh.m_csTScript = new TextureScript;
+        mesh.m_csTScript->setScript(script);
+    }
+    else
+    {
+        mesh.m_csTScript = nullptr;
+    }
+}
+
+bool ReadMesh(BmdBodyReader& body, BMD& model, int index, std::string& refusal)
+{
+    Mesh_t& mesh = model.Meshs[index];
+    if (!ReadMeshHead(body, model.NumMeshs, mesh, refusal))
+    {
+        return false;
+    }
+
+    mesh.Vertices = new Vertex_t[mesh.NumVertices];
+    mesh.Normals = new Normal_t[mesh.NumNormals];
+    mesh.TexCoords = new TexCoord_t[mesh.NumTexCoords];
+    mesh.Triangles = new Triangle_t[mesh.NumTriangles];
+    if (!body.ReadArray(mesh.Vertices, static_cast<std::size_t>(mesh.NumVertices)) ||
+        !body.ReadArray(mesh.Normals, static_cast<std::size_t>(mesh.NumNormals)) ||
+        !body.ReadArray(mesh.TexCoords, static_cast<std::size_t>(mesh.NumTexCoords)))
+    {
+        refusal = "the body ends in its vertices";
+        return false;
+    }
+    KeepVerticesOnBones(mesh, model.NumBones);
+
+    if (!ReadFaces(body, mesh, refusal))
+    {
+        return false;
+    }
+    if (!ReadName<TextureNameSize>(body, model.Textures[index].FileName))
+    {
+        refusal = "the body ends in its texture name";
+        return false;
+    }
+    AttachTextureScript(mesh, model.Textures[index].FileName);
+    return true;
+}
+
+bool ReadAction(BmdBodyReader& body, Action_t& action, std::string& refusal)
+{
+    action.Loop = false;
+    unsigned char lockPositions = 0;
+    if (!body.Read(action.NumAnimationKeys) || !body.Read(lockPositions))
+    {
+        refusal = "the body ends before its key count";
+        return false;
+    }
+    action.LockPositions = lockPositions != 0;
+    if (!CheckCount("key count", action.NumAnimationKeys, SHRT_MAX, refusal))
+    {
+        return false;
+    }
+
+    action.Positions = nullptr;
+    if (!action.LockPositions || action.NumAnimationKeys == 0)
+    {
+        return true;
+    }
+    action.Positions = new vec3_t[action.NumAnimationKeys];
+    if (!body.ReadArray(action.Positions, static_cast<std::size_t>(action.NumAnimationKeys)))
+    {
+        refusal = "the body ends in its positions";
+        return false;
+    }
+    return true;
+}
+
+bool ReadBoneKeys(BmdBodyReader& body, BoneMatrix_t& keys, int keyCount)
+{
+    keys.Position = nullptr;
+    keys.Rotation = nullptr;
+    keys.Quaternion = nullptr;
+    if (keyCount <= 0)
+    {
+        return true;
+    }
+
+    keys.Position = new vec3_t[keyCount];
+    keys.Rotation = new vec3_t[keyCount];
+    keys.Quaternion = new vec4_t[keyCount];
+    const auto count = static_cast<std::size_t>(keyCount);
+    if (!body.ReadArray(keys.Position, count) || !body.ReadArray(keys.Rotation, count))
+    {
+        return false;
+    }
+    for (int k = 0; k < keyCount; ++k)
+        AngleQuaternion(keys.Rotation[k], keys.Quaternion[k]);
+    return true;
+}
+
+// A bone's parent indexes the model's bone matrices.
+bool ReadBone(BmdBodyReader& body, BMD& model, Bone_t& bone, std::string& refusal)
+{
+    if (!body.Read(bone.Dummy))
+    {
+        refusal = "the body ends before it";
+        return false;
+    }
+    if (bone.Dummy)
+    {
+        return true;
+    }
+    if (!ReadName<BoneNameSize>(body, bone.Name) || !body.Read(bone.Parent))
+    {
+        refusal = "the body ends in its name";
+        return false;
+    }
+    if (!CheckIndex("parent", bone.Parent, RootParent, model.NumBones, refusal))
+    {
+        return false;
+    }
+
+    bone.BoneMatrixes = new BoneMatrix_t[model.NumActions]();
+    for (int j = 0; j < model.NumActions; ++j)
+    {
+        if (!ReadBoneKeys(body, bone.BoneMatrixes[j], model.Actions[j].NumAnimationKeys))
+        {
+            refusal = "the body ends in the keys of action " + std::to_string(j);
+            return false;
+        }
+    }
+    return true;
+}
+
+// The meshes, actions and bones of a model whose counts are set and whose arrays are allocated.
+bool ReadModelParts(BmdBodyReader& body, BMD& model, std::string& refusal)
+{
+    for (int i = 0; i < model.NumMeshs; ++i)
+    {
+        if (!ReadMesh(body, model, i, refusal))
+        {
+            refusal = "mesh " + std::to_string(i) + ": " + refusal;
+            return false;
+        }
+    }
+    for (int i = 0; i < model.NumActions; ++i)
+    {
+        if (!ReadAction(body, model.Actions[i], refusal))
+        {
+            refusal = "action " + std::to_string(i) + ": " + refusal;
+            return false;
+        }
+    }
+    for (int i = 0; i < model.NumBones; ++i)
+    {
+        if (!ReadBone(body, model, model.Bones[i], refusal))
+        {
+            refusal = "bone " + std::to_string(i) + ": " + refusal;
+            return false;
+        }
+    }
+    return true;
+}
+
+void LogRefusedModel(const wchar_t* modelPath, const std::string& refusal)
+{
+    MU_LOG_ERROR(mu::log::Get("render"), "Model file {} refused: {}", Core::Text::ToUtf8(modelPath), refusal);
+}
+} // namespace
+
 bool BMD::Open2(const wchar_t* DirName, const wchar_t* ModelFileName, bool bReAlloc)
 {
     if (m_bCompletedAlloc)
@@ -3826,9 +4149,10 @@ bool BMD::Open2(const wchar_t* DirName, const wchar_t* ModelFileName, bool bReAl
 
     int ptr = 3;
     Version = fileData[ptr++];
-    
 
     std::unique_ptr<unsigned char[]> decryptedData;
+    const unsigned char* bodyData = nullptr;
+    std::size_t bodySize = 0;
     if (Version == 0xC)
     {
         //// wprintf(L"[Open2] Version: %d\n", Version);
@@ -3864,21 +4188,25 @@ bool BMD::Open2(const wchar_t* DirName, const wchar_t* ModelFileName, bool bReAl
         }
 
         MapFileDecrypt(decryptedData.get(), encData, encSize);
-        ptr = 0;
+        bodyData = decryptedData.get();
+        bodySize = static_cast<std::size_t>(decSize);
     }
     else if (Version == 0xE)
     {
-        if (!DecryptModulusBody(fileData.get(), dataSize, ptr))
+        int bodyEnd = 0;
+        if (!DecryptModulusBody(fileData.get(), dataSize, ptr, bodyEnd))
         {
             wprintf(L"[Open2] ERROR: Invalid version 14 model data in %.64ls\n", ModelPath);
             m_bCompletedAlloc = false;
             return false;
         }
+        bodyData = fileData.get() + ptr;
+        bodySize = static_cast<std::size_t>(bodyEnd - ptr);
     }
     else if (Version == 0xA)
     {
-        // wprintf(L"[Open2] Version: %d\n", Version);
-        ptr = 4;
+        bodyData = fileData.get() + HeaderSize;
+        bodySize = static_cast<std::size_t>(dataSize - HeaderSize);
     }
     else
     {
@@ -3887,26 +4215,18 @@ bool BMD::Open2(const wchar_t* DirName, const wchar_t* ModelFileName, bool bReAl
         return false;
     }
 
-
-    unsigned char* data = decryptedData ? decryptedData.get() : fileData.get();
-
-    memcpy(Name, data + ptr, 32); ptr += 32;
-
-    const char* ext = strrchr(Name, '.');
-    if (!ext || (_stricmp(ext, ".smd") != 0))
+    Render::Models::BmdBodyReader body(bodyData, bodySize);
+    ModelCounts counts;
+    std::string refusal;
+    if (!ReadModelCounts(body, Name, counts, refusal))
     {
-        // wprintf(L"[Open2] WARNING: Invalid file extension: %.64hs in %.64s\n", Name, ModelPath);
+        LogRefusedModel(ModelPath, refusal);
+        m_bCompletedAlloc = false;
+        return false;
     }
-
-    NumMeshs = *reinterpret_cast<short*>(data + ptr);
-    ptr += sizeof(short);
-    NumBones = *reinterpret_cast<short*>(data + ptr);
-    ptr += sizeof(short);
-    NumActions = *reinterpret_cast<short*>(data + ptr);
-    ptr += sizeof(short);
-
-    assert(NumBones <= MAX_BONES && "Bones 200");
-    //// wprintf(L"[Open2] Model: %.32hs | Meshes: %d | Bones: %d | Actions: %d\n", Name, NumMeshs, NumBones, NumActions);
+    NumMeshs = counts.meshes;
+    NumBones = counts.bones;
+    NumActions = counts.actions;
 
     const int meshCount = NumMeshs > 0 ? NumMeshs : 1;
     const int boneCount = NumBones > 0 ? NumBones : 1;
@@ -3925,123 +4245,12 @@ bool BMD::Open2(const wchar_t* DirName, const wchar_t* ModelFileName, bool bReAl
         return false;
     }
 
-    for (int i = 0; i < NumMeshs; ++i)
+    if (!ReadModelParts(body, *this, refusal))
     {
-        Mesh_t& m = Meshs[i];
-        m.NumVertices = *reinterpret_cast<short*>(data + ptr);
-        ptr += sizeof(short);
-        m.NumNormals = *reinterpret_cast<short*>(data + ptr);
-        ptr += sizeof(short);
-        m.NumTexCoords = *reinterpret_cast<short*>(data + ptr);
-        ptr += sizeof(short);
-        m.NumTriangles = *reinterpret_cast<short*>(data + ptr);
-        ptr += sizeof(short);
-        m.Texture = *reinterpret_cast<short*>(data + ptr);
-        ptr += sizeof(short);
-        m.NoneBlendMesh = false;
-
-        //// wprintf(L"[Open2] Mesh[%d] V:%d N:%d T:%d Tri:%d Tex:%d\n", i, m.NumVertices, m.NumNormals, m.NumTexCoords, m.NumTriangles, m.Texture);
-
-        m.Vertices = new Vertex_t[m.NumVertices];
-        m.Normals = new Normal_t[m.NumNormals];
-        m.TexCoords = new TexCoord_t[m.NumTexCoords];
-        m.Triangles = new Triangle_t[m.NumTriangles];
-
-        memcpy(m.Vertices, data + ptr, m.NumVertices * sizeof(Vertex_t));  ptr += m.NumVertices * sizeof(Vertex_t);
-        memcpy(m.Normals, data + ptr, m.NumNormals * sizeof(Normal_t));   ptr += m.NumNormals * sizeof(Normal_t);
-        memcpy(m.TexCoords, data + ptr, m.NumTexCoords * sizeof(TexCoord_t)); ptr += m.NumTexCoords * sizeof(TexCoord_t);
-
-        // A few shipped models give some vertices bone -8888; every per-bone table is indexed by it.
-        const auto onBone = [this](short node) { return node >= 0 && node < NumBones ? node : short{0}; };
-        for (int j = 0; j < m.NumVertices; ++j)
-            m.Vertices[j].Node = onBone(m.Vertices[j].Node);
-        for (int j = 0; j < m.NumNormals; ++j)
-            m.Normals[j].Node = onBone(m.Normals[j].Node);
-
-        for (int j = 0; j < m.NumTriangles; ++j)
-        {
-            memcpy(&m.Triangles[j], data + ptr, sizeof(Triangle_t));
-            ptr += sizeof(Triangle_t2);
-        }
-
-        memcpy(Textures[i].FileName, data + ptr, 32); ptr += 32;
-
-        TextureScriptParsing script;
-        if (script.parsingTScriptA(Textures[i].FileName))
-        {
-            m.m_csTScript = new TextureScript;
-            m.m_csTScript->setScript(script);
-        }
-        else
-        {
-            m.m_csTScript = nullptr;
-        }
-    }
-
-    for (int i = 0; i < NumActions; ++i)
-    {
-        Action_t& a = Actions[i];
-        a.Loop = false;
-        a.NumAnimationKeys = *reinterpret_cast<short*>(data + ptr);
-        ptr += sizeof(short);
-        a.LockPositions = *reinterpret_cast<bool*>(data + ptr);
-        ptr += sizeof(bool);
-
-        //// wprintf(L"[Open2] Action[%d] Keys: %d Lock: %d\n", i, a.NumAnimationKeys, a.LockPositions);
-
-        if (a.LockPositions && a.NumAnimationKeys > 0)
-        {
-            a.Positions = new vec3_t[a.NumAnimationKeys];
-            memcpy(a.Positions, data + ptr, sizeof(vec3_t) * a.NumAnimationKeys);
-            ptr += sizeof(vec3_t) * a.NumAnimationKeys;
-        }
-        else
-        {
-            a.Positions = nullptr;
-        }
-    }
-
-    for (int i = 0; i < NumBones; ++i)
-    {
-        Bone_t& b = Bones[i];
-        b.Dummy = *(char*)(data + ptr); ptr += sizeof(char);
-
-        if (!b.Dummy)
-        {
-            memcpy(b.Name, data + ptr, 32); ptr += 32;
-            b.Parent = *reinterpret_cast<short*>(data + ptr);
-            ptr += sizeof(short);
-
-            //// wprintf(L"[Open2] Bone[%d] Name: %.32hs Parent: %d\n", i, b.Name, b.Parent);
-
-            b.BoneMatrixes = new BoneMatrix_t[NumActions]();
-
-            for (int j = 0; j < NumActions; ++j)
-            {
-                BoneMatrix_t& bm = b.BoneMatrixes[j];
-                int numKeys = Actions[j].NumAnimationKeys;
-
-                if (numKeys > 0)
-                {
-                    bm.Position = new vec3_t[numKeys];
-                    bm.Rotation = new vec3_t[numKeys];
-                    bm.Quaternion = new vec4_t[numKeys];
-
-                    memcpy(bm.Position, data + ptr, sizeof(vec3_t) * numKeys); ptr += sizeof(vec3_t) * numKeys;
-                    memcpy(bm.Rotation, data + ptr, sizeof(vec3_t) * numKeys); ptr += sizeof(vec3_t) * numKeys;
-
-                    for (int k = 0; k < numKeys; ++k)
-                        AngleQuaternion(bm.Rotation[k], bm.Quaternion[k]);
-
-                }
-                else
-                {
-                    bm.Position = nullptr;
-                    bm.Rotation = nullptr;
-                    bm.Quaternion = nullptr;
-                }
-            }
-        }
+        LogRefusedModel(ModelPath, refusal);
+        Release();
+        m_bCompletedAlloc = false;
+        return false;
     }
 
     FindHeadTurnBones(*this, HeadTurnBones);

@@ -167,7 +167,8 @@ void PushingCharacter(CHARACTER* c, OBJECT* o);
 bool CharacterAnimation(CHARACTER* c, OBJECT* o);
 bool AttackStage(CHARACTER* c, OBJECT* o);
 
-void RenderGuild(const OBJECT* o, int Type = -1, vec3_t vPos = NULL);
+// Draws the guild mark on a cloak with the texture bitmap (Guild::MarkTexture::Prepare gives a mark's).
+void RenderGuild(const OBJECT* o, int Type = -1, vec3_t vPos = NULL, int bitmap = BITMAP_GUILD);
 void SpawnBoneLight(OBJECT* o, int Texture, float Scale, int Bone, float x, float y, float z);
 void SpawnProtectGuildMark(CHARACTER* c);
 

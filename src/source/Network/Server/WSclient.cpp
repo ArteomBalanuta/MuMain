@@ -20,6 +20,7 @@
 #include "UI/Windows/LoginSceneUpdates.h"
 #include "UI/Core/WindowAccess.h"
 #include "UI/Social/SocialUpdates.h"
+#include "UI/Social/ChatRoomPacketRoute.h"
 #include <memory>
 #include <vector>
 #include "Guild/GuildCache.h"
@@ -67,6 +68,7 @@
 #include "GameLogic/Pets/w_PetProcess.h"
 #include "Network/Server/CSMapServer.h"
 #include "Network/Server/IllusionTempleResult.h"
+#include "Network/Server/PacketBounds.h"
 #include "Network/Server/TransformViewportEntry.h"
 #include "GameLogic/NPCs/npcGateSwitch.h"
 #include "GameLogic/Items/CComGem.h"
@@ -797,8 +799,18 @@ void ReceiveChangePassword(const BYTE* ReceiveBuffer)
     }
 }
 
-void ReceiveCharacterListExtended(const BYTE* ReceiveBuffer)
+void ReceiveCharacterListExtended(std::span<const BYTE> Packet)
 {
+    // Checked before anything changes, so a list too short for its count leaves the old characters on screen.
+    const auto EntryCount = Network::PacketBounds::CharacterListEntryCount(Packet);
+    if (!EntryCount)
+    {
+        mu::log::Get("network")->warn("NET: Character list packet shorter than its characters dropped ({} bytes)",
+                                      Packet.size());
+        return;
+    }
+
+    const BYTE* ReceiveBuffer = Packet.data();
     InitGuildWar();
 
     // The server sends the allowed price types again when a character enters the game.
@@ -819,7 +831,7 @@ void ReceiveCharacterListExtended(const BYTE* ReceiveBuffer)
 #endif
 
     CharacterAttribute->IsVaultExtended = Data->IsVaultExtended;
-    for (int i = 0; i < Data->CharacterCount; i++)
+    for (int i = 0; i < *EntryCount; i++)
     {
         auto Data2 = (LPPRECEIVE_CHARACTER_LIST_EXTENDED)(ReceiveBuffer + Offset);
 
@@ -8809,9 +8821,16 @@ void ReceiveDevilSquareCountDown(const BYTE* ReceiveBuffer)
     }
 }
 
-void ReceiveDevilSquareRank(const BYTE* ReceiveBuffer)
+void ReceiveDevilSquareRank(std::span<const BYTE> ReceiveBuffer)
 {
-    auto Data = (LPPDEVILRANK)ReceiveBuffer;
+    if (!Network::PacketBounds::HoldsDevilSquareRanks(ReceiveBuffer))
+    {
+        mu::log::Get("network")->warn("NET: Devil Square rank packet shorter than its ranks dropped ({} bytes)",
+                                      ReceiveBuffer.size());
+        return;
+    }
+
+    auto Data = (LPPDEVILRANK)ReceiveBuffer.data();
     matchEvent::SetMatchResult(Data->m_Count, Data->m_MyRank, (MatchResult*)&Data->m_byRank, Data->m_MyRank);
 }
 
@@ -13419,6 +13438,18 @@ void ReceiveDarkside(const BYTE* ReceiveBuffer)
     }
 }
 
+// Whether the packet holds the subcode its head code switches on; a packet that does not is dropped with a warning.
+static bool HoldsSubCode(std::span<const BYTE> packet, BYTE headCode)
+{
+    if (Network::PacketBounds::HasSubCode(packet))
+    {
+        return true;
+    }
+
+    mu::log::Get("network")->warn("NET: {:02X} packet without a subcode dropped, bytes={}", headCode, packet.size());
+    return false;
+}
+
 static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
 {
     auto received_span = std::span<const BYTE>(ReceiveBuffer, Size);
@@ -13437,6 +13468,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
     {
     case 0xF1:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
         switch (Data->SubCode)
         {
@@ -13554,6 +13589,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
     }
     case 0xF3:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         int subcode;
         if (bIsC1C3)
         {
@@ -13571,7 +13610,7 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         switch (subcode)
         {
         case 0x00: // receive characters list
-            ReceiveCharacterListExtended(ReceiveBuffer);
+            ReceiveCharacterListExtended(received_span);
             break;
         case 0x01: // receive create character
             ReceiveCreateCharacter(ReceiveBuffer);
@@ -13669,6 +13708,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
     }
     case 0xF4:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         int subcode;
         if (bIsC1C3)
         {
@@ -14002,6 +14045,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         break;
     case 0xBC:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
         switch (Data->SubCode)
         {
@@ -14038,6 +14085,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         break;
     case 0x8E:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
         switch (Data->SubCode)
         {
@@ -14060,7 +14111,7 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         ReceiveDevilSquareCountDown(ReceiveBuffer);
         break;
     case 0x93:
-        ReceiveDevilSquareRank(ReceiveBuffer);
+        ReceiveDevilSquareRank(received_span);
         break;
     case 0x9A:
         ReceiveMoveToEventMatchResult(ReceiveBuffer);
@@ -14106,6 +14157,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         break;
     case 0xF5:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         // Messages of OpenMU for the open source client, so an unknown sub code is no error.
         const auto subcode = bIsC1C3 ? ReceiveBuffer[3] : ReceiveBuffer[4];
         if (subcode == 0x01)
@@ -14152,6 +14207,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
     break;
     case 0xF6:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         BYTE bySubcode;
 
         if (bIsC1C3)
@@ -14209,6 +14268,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
 #ifdef ASG_ADD_GENS_SYSTEM
     case 0xF8:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         BYTE bySubcode;
 
         if (bIsC1C3)
@@ -14247,6 +14310,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
 #endif // ASG_ADD_GENS_SYSTEM
     case 0xF9:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
         switch (Data->SubCode)
         {
@@ -14269,6 +14336,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
 
     case 0xAA:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
         switch (Data->SubCode)
         {
@@ -14316,6 +14387,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
     break;
     case 0xF7:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
         switch (Data->SubCode)
         {
@@ -14335,6 +14410,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
     break;
     case 0x3F:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         int subcode;
         if (bIsC1C3)
         {
@@ -14386,6 +14465,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
     break;
     case 0xAF:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
         switch (Data->SubCode)
         {
@@ -14397,6 +14480,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
     break;
     case 0xB1:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         int subcode;
         if (bIsC1C3)
         {
@@ -14422,6 +14509,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
     break;
     case 0xB2:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         int subcode;
         if (bIsC1C3)
         {
@@ -14547,6 +14638,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         break;
     case 0xB7:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         int subcode;
         if (bIsC1C3)
         {
@@ -14581,6 +14676,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
 
     case 0xB8:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         int subcode;
         if (bIsC1C3)
         {
@@ -14605,6 +14704,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
     break;
     case 0xB9:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         int subcode;
         if (bIsC1C3)
         {
@@ -14642,6 +14745,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         break;
     case 0xBD:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         int subcode;
         if (bIsC1C3)
         {
@@ -14723,6 +14830,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         break;
     case 0xD1:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         int subcode;
         if (bIsC1C3)
         {
@@ -14783,6 +14894,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
     }
     case 0xBF:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         int subcode;
         if (bIsC1C3)
         {
@@ -14875,6 +14990,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
     break;
     case 0xDE:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         int subcode = 0;
 
         if (bIsC1C3)
@@ -14900,6 +15019,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
 #ifdef KJH_PBG_ADD_INGAMESHOP_SYSTEM
     case 0xD2:
     {
+        if (!HoldsSubCode(received_span, HeadCode))
+        {
+            break;
+        }
         auto* Data = (PBMSG_HEADER2*)ReceiveBuffer;
         switch (Data->m_bySubCode)
         {
@@ -14983,6 +15106,19 @@ void ProcessPacketCallback(const PacketInfo* Packet)
     if (Packet->Event != Network::ConnectionEvent::None)
     {
         Connection::ApplyQueuedEvent(Packet->ConnectionHandle, Packet->Event);
+        return;
+    }
+
+    if (UI::Social::ChatRoomPackets::DispatchQueued(*Packet))
+    {
+        return;
+    }
+
+    const auto ReceivedSize = static_cast<std::size_t>(std::max(Packet->Size, 0));
+    if (!Network::PacketBounds::HasHeadCode(std::span<const BYTE>(Packet->ReceiveBuffer.get(), ReceivedSize)))
+    {
+        mu::log::Get("network")->warn("NET: Packet shorter than its header dropped, handle={}, bytes={}",
+                                      Packet->ConnectionHandle, Packet->Size);
         return;
     }
 

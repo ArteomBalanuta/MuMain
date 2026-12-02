@@ -344,18 +344,6 @@ BITMAP_t* CGlobalBitmap::FindTexture(GLuint uiBitmapIndex)
     return pBitmap;
 }
 
-BITMAP_t* CGlobalBitmap::FindTexture(const std::wstring& filename)
-{
-    FlushPending(filename);
-    for (auto& pair : m_mapBitmap)
-    {
-        BITMAP_t* pBitmap = pair.second.get();
-        if (0 == wcsicmp(filename.c_str(), pBitmap->FileName))
-            return pBitmap;
-    }
-    return nullptr;
-}
-
 namespace
 {
 // A file name as wcsicmp compares it.
@@ -365,7 +353,84 @@ std::wstring FoldedFileName(const wchar_t* filename)
     std::transform(folded.begin(), folded.end(), folded.begin(), [](wchar_t c) { return towlower(c); });
     return folded;
 }
+
+// The filter and wrap mode as the upload turns them into a sampler: GL_NEAREST or linear, GL_REPEAT or clamped.
+bool SamplesWith(const BITMAP_t& bitmap, GLuint uiFilter, GLuint uiWrapMode)
+{
+    return bitmap.linearFilter == (uiFilter != GL_NEAREST) && bitmap.wrapRepeat == (uiWrapMode == GL_REPEAT);
+}
+
+// A reserved slot that a load by index fills, not one the loader hands out to a load by file name.
+bool IsFixedIndex(GLuint uiBitmapIndex)
+{
+    return uiBitmapIndex < BITMAP_NONAMED_TEXTURES_BEGIN;
+}
 } // namespace
+
+BITMAP_t* CGlobalBitmap::FindTexture(const std::wstring& filename)
+{
+    FlushPending(filename);
+    return FindTextureByFoldedName(FoldedFileName(filename.c_str()));
+}
+
+BITMAP_t* CGlobalBitmap::FindSharedTexture(const std::wstring& filename, GLuint uiFilter, GLuint uiWrapMode)
+{
+    FlushPending(filename);
+    const auto found = m_indicesByName.find(FoldedFileName(filename.c_str()));
+    if (found == m_indicesByName.end())
+    {
+        return nullptr;
+    }
+    BITMAP_t* fixedSlot = nullptr;
+    for (const GLuint index : found->second)
+    {
+        const auto loaded = m_mapBitmap.find(index);
+        if (loaded == m_mapBitmap.end())
+        {
+            continue;
+        }
+        BITMAP_t* bitmap = loaded->second.get();
+        if (SamplesWith(*bitmap, uiFilter, uiWrapMode))
+        {
+            return bitmap;
+        }
+        if (fixedSlot == nullptr && IsFixedIndex(index))
+        {
+            fixedSlot = bitmap;
+        }
+    }
+    return fixedSlot;
+}
+
+BITMAP_t* CGlobalBitmap::FindTextureByFoldedName(const std::wstring& folded)
+{
+    const auto found = m_indicesByName.find(folded);
+    if (found == m_indicesByName.end())
+    {
+        return nullptr;
+    }
+    const auto loaded = m_mapBitmap.find(*found->second.begin());
+    return loaded != m_mapBitmap.end() ? loaded->second.get() : nullptr;
+}
+
+void CGlobalBitmap::AddToNameIndex(const BITMAP_t& bitmap)
+{
+    m_indicesByName[FoldedFileName(bitmap.FileName)].insert(bitmap.BitmapIndex);
+}
+
+void CGlobalBitmap::RemoveFromNameIndex(const BITMAP_t& bitmap)
+{
+    const auto found = m_indicesByName.find(FoldedFileName(bitmap.FileName));
+    if (found == m_indicesByName.end())
+    {
+        return;
+    }
+    found->second.erase(bitmap.BitmapIndex);
+    if (found->second.empty())
+    {
+        m_indicesByName.erase(found);
+    }
+}
 
 std::vector<BITMAP_t*> CGlobalBitmap::FindTextures(std::span<const std::wstring> filenames)
 {
@@ -393,22 +458,12 @@ std::vector<BITMAP_t*> CGlobalBitmap::FindTextures(std::span<const std::wstring>
         }
     }
     std::vector<BITMAP_t*> textures(filenames.size(), nullptr);
-    for (auto& pair : m_mapBitmap)
+    for (const auto& [folded, places] : wanted)
     {
-        BITMAP_t* bitmap = pair.second.get();
-        const auto found = wanted.find(FoldedFileName(bitmap->FileName));
-        if (found == wanted.end())
-        {
-            continue;
-        }
-        for (const size_t place : found->second)
+        BITMAP_t* bitmap = FindTextureByFoldedName(folded);
+        for (const size_t place : places)
         {
             textures[place] = bitmap;
-        }
-        wanted.erase(found);
-        if (wanted.empty())
-        {
-            break;
         }
     }
     return textures;

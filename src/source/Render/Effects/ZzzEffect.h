@@ -33,11 +33,14 @@ void RemoveObjectBlurs(OBJECT* Owner, int SubType = 0);
 void CreateSpark(int Type, CHARACTER* tc, vec3_t Position, vec3_t Angle);
 void CreateBlood(OBJECT* o);
 
+// Takes the next of this frame's slots and returns its index; returns false (0) and creates nothing once all
+// MAX_SPRITES slots are taken this frame, which ClearSprites reports.
 int CreateSprite(int Type, vec3_t Position, float Scale, vec3_t Light, OBJECT* Owner, float Rotation = 0.f,
                  int SubType = 0);
 // Whether the sprite was created inside a bloom exclusion.
 bool IsSpriteBloomExcluded(int sprite);
-// Sprites are drawn for one frame: the update clears last frame's before anything spawns new ones.
+// Sprites are drawn for one frame: the update clears last frame's before anything spawns new ones, and logs how many
+// sprites last frame could not create.
 void ClearSprites();
 // A new frame's draws: every live sprite is to draw again, whether or not an update ran since the last frame.
 void BeginSpriteDraws();
