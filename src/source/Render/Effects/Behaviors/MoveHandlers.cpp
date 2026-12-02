@@ -10307,16 +10307,18 @@ namespace Render::Effects::Behaviors
                 break;
             }
 
-            if ((int)o->LifeTime == 10)
+            // Once, in the frame LifeTime crosses 10 (the frame's decrement follows this handler).
+            constexpr float StoneBurstLifeTime = 10.f;
+            if (o->LifeTime >= StoneBurstLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < StoneBurstLifeTime)
             {
                 for (int i = 0; i < 4; ++i)
                 {
-                    CreateEffectFpsChecked(MODEL_VOLCANO_STONE, o->Position, o->Angle, vLight, 0, o, -1, 0, 0, 0, 1.0f);
+                    CreateEffect(MODEL_VOLCANO_STONE, o->Position, o->Angle, vLight, 0, o, -1, 0, 0, 0, 1.0f);
                 }
 
                 VectorCopy(o->Position, vPos);
                 Vector(1.0f, 0.1f, 0.0f, vLight);
-                CreateEffectFpsChecked(MODEL_SHOCKWAVE_GROUND01, vPos, o->Angle, vLight, 2, o, -1, 0, 0, 0, 1.0f);
+                CreateEffect(MODEL_SHOCKWAVE_GROUND01, vPos, o->Angle, vLight, 2, o, -1, 0, 0, 0, 1.0f);
                 Vector(1.0f, 1.0f, 1.0f, vLight);
             }
             if (o->LifeTime < 20)
@@ -10342,7 +10344,9 @@ namespace Render::Effects::Behaviors
                 return true;
             }
 
-            if ((int)o->LifeTime == 2)
+            // A crossing test: below 25 FPS LifeTime can step over [2, 3) and the eruption never appeared.
+            constexpr float EruptionLifeTime = 2.f;
+            if (o->LifeTime >= EruptionLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < EruptionLifeTime)
             {
                 CreateEffect(MODEL_VOLCANO_OF_MONK, o->Position, o->Angle, o->Light, 1, o, -1, 0, 0, 0, 1.0f);
                 FX_TRACE(L"[fxtrace] VOLCANO eruption created: parent=%p\r\n", static_cast<void*>(o));
@@ -10361,11 +10365,20 @@ namespace Render::Effects::Behaviors
         float Height;
     {
         float Height;
-        o->HeadAngle[2] -= (o->Gravity) * FPS_ANIMATION_FACTOR;
+        constexpr float GroundDamping = 0.6f;
+        constexpr float GroundFade = 0.05f;
+        constexpr float MinimumBounceSpeed = 0.5f;
+        const float frames = FPS_ANIMATION_FACTOR;
+        // The last ground contact left the rock lying still (no bounce).
+        const bool resting = o->HeadAngle[2] == 0.f;
+        o->HeadAngle[2] -= (o->Gravity) * frames;
 
-        o->Position[0] = o->Position[0] + o->HeadAngle[0];
-        o->Position[1] = o->Position[1] + o->HeadAngle[1];
-        o->Position[2] = o->Position[2] + o->HeadAngle[2];
+        // HeadAngle is the speed per 25 FPS frame. The half-step gravity term makes the vertical step equal to
+        // the sum of the 25 FPS per-frame steps, so the arc is the same at any frame rate.
+        const float verticalStep = (o->HeadAngle[2] + o->Gravity * (frames - 1.f) * 0.5f) * frames;
+        o->Position[0] = o->Position[0] + o->HeadAngle[0] * frames;
+        o->Position[1] = o->Position[1] + o->HeadAngle[1] * frames;
+        o->Position[2] = o->Position[2] + verticalStep;
 
         Height = RequestTerrainHeight(o->Position[0], o->Position[1]);
         o->Angle[0] += (0.3f * o->LifeTime) * FPS_ANIMATION_FACTOR;
@@ -10374,13 +10387,16 @@ namespace Render::Effects::Behaviors
         if (o->Position[2] + o->Direction[2] <= Height)
         {
             o->Position[2] = Height;
-            o->HeadAngle[0] *= pow(0.6f, FPS_ANIMATION_FACTOR);
-            o->HeadAngle[1] *= pow(0.6f, FPS_ANIMATION_FACTOR);
-            o->HeadAngle[2] += (1.0f * o->LifeTime) * FPS_ANIMATION_FACTOR;
-            if (o->HeadAngle[2] < 0.5f)
-                o->HeadAngle[2] = 0;
-
-            o->Alpha -= (0.05f) * FPS_ANIMATION_FACTOR;
+            // A resting rock hops with the speed a full 25 FPS frame of gravity leaves, as at 25 FPS.
+            const float bounceSpeed = resting ? o->LifeTime - o->Gravity : o->HeadAngle[2] + o->LifeTime;
+            // A hop no faster than half a frame of gravity never leaves the ground: the rock stays at rest.
+            const bool bounces = bounceSpeed >= MinimumBounceSpeed && bounceSpeed > o->Gravity * 0.5f;
+            // An impact or a hop is one ground contact at any frame rate; lying still is one per 25 FPS frame.
+            const float groundContacts = (resting && !bounces) ? frames : 1.f;
+            o->HeadAngle[0] *= pow(GroundDamping, groundContacts);
+            o->HeadAngle[1] *= pow(GroundDamping, groundContacts);
+            o->HeadAngle[2] = bounces ? bounceSpeed : 0.f;
+            o->Alpha -= GroundFade * groundContacts;
         }
         o->Scale -= (0.03f) * FPS_ANIMATION_FACTOR;
 
