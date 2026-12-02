@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <iterator>
 #include <memory>
@@ -36,6 +37,15 @@ constexpr std::size_t CharacterListHeaderSize = sizeof(PHEADER_DEFAULT_CHARACTER
 constexpr std::size_t CharacterEntrySize = sizeof(PRECEIVE_CHARACTER_LIST_EXTENDED);
 constexpr std::size_t RankHeaderSize = offsetof(PDEVILRANK, m_byRank);
 constexpr int RankSlots = 11;
+// A C1 packet's size is one byte, so it holds at most 10 results after the rank header.
+constexpr int ShortPacketRanks = static_cast<int>((UINT8_MAX - RankHeaderSize) / sizeof(MatchResult));
+static_assert(ShortPacketRanks == 10);
+// Blood Castle and Chaos Castle send their score under head code 0x93 too: a count of 0xFF or 0xFE, then one result.
+constexpr BYTE BloodCastleCount = 0xFF;
+constexpr BYTE ChaosCastleCount = 0xFE;
+constexpr int FirstCastleCount = 200;
+constexpr std::size_t CastleScorePacketSize = 29;
+static_assert(RankHeaderSize + sizeof(MatchResult) == CastleScorePacketSize);
 constexpr int AccountSlots = MAX_CHARACTERS_PER_ACCOUNT;
 constexpr BYTE OverflowFill = 0xAB;
 
@@ -90,12 +100,14 @@ std::vector<BYTE> CharacterList(int declaredCount, int heldCount)
     return packet;
 }
 
-// A Devil Square rank packet (C1 93) declaring `declaredCount` ranks and holding the `held` results.
+// A Devil Square rank packet (C1 93) declaring `declaredCount` ranks and holding the `held` results, at most
+// ShortPacketRanks of them.
 std::vector<BYTE> RankPacket(int declaredCount, std::span<const MatchResult> held)
 {
     std::vector<BYTE> packet(RankHeaderSize + held.size_bytes());
     auto* rank = reinterpret_cast<PDEVILRANK*>(packet.data());
     rank->Header.Code = ShortHeader;
+    rank->Header.Size = static_cast<BYTE>(packet.size());
     rank->Header.HeadCode = DevilSquareRankHeadCode;
     rank->m_MyRank = 1;
     rank->m_Count = static_cast<BYTE>(declaredCount);
@@ -140,7 +152,8 @@ public:
     {
         ++calls;
         count = iNumDevilRank;
-        results.assign(pMatchResult, pMatchResult + std::min(iNumDevilRank, RankSlots));
+        const int held = iNumDevilRank >= FirstCastleCount ? 1 : std::min(iNumDevilRank, RankSlots);
+        results.assign(pMatchResult, pMatchResult + held);
     }
 };
 
@@ -291,8 +304,8 @@ TEST_CASE("A character list is read up to its count and the account's slots [net
 
 TEST_CASE("A Devil Square rank packet shorter than its count is dropped [network][packet_bounds]")
 {
-    const auto held = Results(RankSlots);
-    for (const int declaredCount : {12, 199})
+    const auto held = Results(ShortPacketRanks);
+    for (const int declaredCount : {ShortPacketRanks + 1, 199})
     {
         CAPTURE(declaredCount);
         LentMatch lent;
@@ -311,17 +324,77 @@ TEST_CASE("A Devil Square rank packet shorter than its count is dropped [network
     CHECK(lent.match.calls == 0);
 }
 
-TEST_CASE("A Devil Square rank packet with its 11 ranks reaches the event unchanged [network][packet_bounds]")
+TEST_CASE("A Devil Square rank packet with its 10 ranks reaches the event unchanged [network][packet_bounds]")
 {
-    const auto held = Results(RankSlots);
+    const auto held = Results(ShortPacketRanks);
     LentMatch lent;
-    const auto packet = RankPacket(RankSlots, held);
+    const auto packet = RankPacket(ShortPacketRanks, held);
+    REQUIRE(packet.size() == packet[offsetof(PBMSG_HEADER, Size)]);
 
     ReceiveDevilSquareRank(packet);
 
     REQUIRE(lent.match.calls == 1);
-    CHECK(lent.match.count == RankSlots);
+    CHECK(lent.match.count == ShortPacketRanks);
     CHECK(SameResults(lent.match.results, held));
+}
+
+TEST_CASE("A Devil Square rank packet below 200 ranks holds as many results as its count [network][packet_bounds]")
+{
+    using Network::PacketBounds::HoldsDevilSquareRanks;
+    const auto results = Results(ShortPacketRanks);
+    for (int declaredCount = 0; declaredCount < FirstCastleCount; ++declaredCount)
+    {
+        CAPTURE(declaredCount);
+        const auto held = std::span(results).first(std::min(declaredCount, ShortPacketRanks));
+        const auto packet = RankPacket(declaredCount, held);
+
+        CHECK(HoldsDevilSquareRanks(packet) == (declaredCount <= ShortPacketRanks));
+        if (!held.empty())
+        {
+            CHECK_FALSE(HoldsDevilSquareRanks(std::span(packet).first(packet.size() - 1)));
+        }
+    }
+}
+
+TEST_CASE("A Blood Castle or Chaos Castle score packet holds its one result [network][packet_bounds]")
+{
+    using Network::PacketBounds::HoldsDevilSquareRanks;
+    const auto held = Results(1);
+    for (const BYTE count : {BloodCastleCount, ChaosCastleCount})
+    {
+        CAPTURE(static_cast<int>(count));
+        const auto packet = RankPacket(count, held);
+        REQUIRE(packet.size() == CastleScorePacketSize);
+        REQUIRE(packet.size() == packet[offsetof(PBMSG_HEADER, Size)]);
+
+        CHECK(HoldsDevilSquareRanks(packet));
+        CHECK_FALSE(HoldsDevilSquareRanks(std::span(packet).first(CastleScorePacketSize - 1)));
+        CHECK_FALSE(HoldsDevilSquareRanks(std::span(packet).first(RankHeaderSize)));
+    }
+}
+
+TEST_CASE("A Blood Castle or Chaos Castle score reaches the event [network][packet_bounds]")
+{
+    const auto held = Results(1);
+    for (const BYTE count : {BloodCastleCount, ChaosCastleCount})
+    {
+        CAPTURE(static_cast<int>(count));
+        LentMatch lent;
+        const auto packet = RankPacket(count, held);
+
+        ReceiveDevilSquareRank(packet);
+
+        REQUIRE(lent.match.calls == 1);
+        CHECK(lent.match.count == count);
+        CHECK(SameResults(lent.match.results, held));
+    }
+
+    LentMatch lent;
+    LogCapture log("network");
+    const auto packet = RankPacket(BloodCastleCount, held);
+    ReceiveDevilSquareRank(std::span(packet).first(CastleScorePacketSize - 1));
+    CHECK(lent.match.calls == 0);
+    CHECK_FALSE(log.LineWith("Devil Square rank packet shorter").empty());
 }
 
 TEST_CASE("Devil Square keeps at most its 11 result slots [network][packet_bounds]")
