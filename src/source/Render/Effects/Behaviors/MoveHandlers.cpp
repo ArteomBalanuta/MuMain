@@ -10071,6 +10071,56 @@ namespace Render::Effects::Behaviors
                 lavaTrace->maxFrame = o->Owner->AnimationFrame;
         }
 
+        // Emit first, then retire (as the original client does): the last frames of the window still emit
+        // even when this frame also ends the action.
+        //
+        // One emission per reference (25 FPS) frame, as the original game: this render frame covers
+        // FPS_ANIMATION_FACTOR reference frames; the fraction left over is carried in EmissionCarry. Each
+        // emission samples the owner's pose at the reference frame it stands for, so a low frame rate or a
+        // fast attack cannot skip the frame window 2..8, and a high frame rate does not thin the fire.
+        if (o->Owner->CurrentAction == PLAYER_SKILL_DRAGONLORE)
+        {
+            BMD* pModel = &Models[o->Owner->Type];
+            const float actionSpeed = pModel->Actions[PLAYER_SKILL_DRAGONLORE].PlaySpeed;
+            const float carryBefore = o->EmissionCarry;
+            o->EmissionCarry += FPS_ANIMATION_FACTOR;
+            constexpr int MaxCatchUpFrames = 8;
+            const int referenceFrames = (std::min)(static_cast<int>(o->EmissionCarry), MaxCatchUpFrames);
+            o->EmissionCarry -= static_cast<float>(static_cast<int>(o->EmissionCarry));
+            // The owner's frame at the start of this render frame.
+            const float frameAtStart = o->Owner->AnimationFrame - actionSpeed * FPS_ANIMATION_FACTOR;
+            const float samples = o->Velocity * 10.0f;
+            const float samplesTravel = samples > 0.f ? actionSpeed / samples : 0.f;
+
+            for (int tick = 1; tick <= referenceFrames; ++tick)
+            {
+                // The owner's frame where reference frame `tick` ends inside this render frame.
+                const float tickFrame = frameAtStart + actionSpeed * (static_cast<float>(tick) - carryBefore);
+                if (lavaTrace != nullptr && tickFrame > 2.f && tickFrame < 8.f)
+                    ++lavaTrace->windowCalls;
+                if (tickFrame <= 2.f || tickFrame >= 8.f)
+                    continue;
+
+                if (lavaTrace != nullptr)
+                    ++lavaTrace->emissions;
+                vec3_t startPos, endPos;
+                float animationFrame = tickFrame - actionSpeed;
+                for (int i = 0; i < samples; i++)
+                {
+                    pModel->Animation(BoneTransform, animationFrame, o->Owner->PriorAnimationFrame, o->Owner->PriorAction, o->Owner->Angle, o->Owner->HeadAngle, false, false);
+
+                    pModel->TransformByObjectBone(startPos, o->Owner, 36);
+                    pModel->TransformByObjectBone(endPos, o->Owner, 28);
+
+                    CreateJoint(BITMAP_LAVA, startPos, startPos, o->Owner->Angle, i, o->Owner, 20.0f);
+                    CreateJoint(BITMAP_LAVA, endPos, endPos, o->Owner->Angle, 7 + i, o->Owner, 20.0f);
+                    if (lavaTrace != nullptr)
+                        lavaTrace->joints += 2;
+                    animationFrame += samplesTravel;
+                }
+            }
+        }
+
         if (o->Owner->AnimationFrame > Models[o->Owner->Type].Actions[PLAYER_SKILL_DRAGONLORE].NumAnimationKeys
             || o->Owner->CurrentAction != PLAYER_SKILL_DRAGONLORE)
         {
@@ -10089,35 +10139,6 @@ namespace Render::Effects::Behaviors
             o->Live = false;
             o->LifeTime = 0;
             return true;
-        }
-        if (lavaTrace != nullptr && o->Owner->AnimationFrame > 2 && o->Owner->AnimationFrame < 8)
-            ++lavaTrace->windowCalls;
-        // A bitwise &, not &&: the random check draws whenever the frame is above 2.
-        if (o->Owner->AnimationFrame > 2 && ((o->Owner->AnimationFrame < 8) & rand_fps_check(1)))
-        {
-            BMD* pModel = &Models[o->Owner->Type];
-            vec3_t _StartPos, _EndPos;
-
-            float fDelay = o->Velocity * 10.0f * FPS_ANIMATION_FACTOR;
-            float fActionSpeed = pModel->Actions[o->Owner->CurrentAction].PlaySpeed;
-            float fSpeedPerFrame = fActionSpeed / fDelay;
-            float fAnimationFrame = o->Owner->AnimationFrame - fActionSpeed;
-
-            if (lavaTrace != nullptr)
-                ++lavaTrace->emissions;
-            for (int i = 0; i < fDelay; i++)
-            {
-                pModel->Animation(BoneTransform, fAnimationFrame, o->Owner->PriorAnimationFrame, o->Owner->PriorAction, o->Owner->Angle, o->Owner->HeadAngle, false, false);
-
-                pModel->TransformByObjectBone(_StartPos, o->Owner, 36);
-                pModel->TransformByObjectBone(_EndPos, o->Owner, 28);
-
-                CreateJoint(BITMAP_LAVA, _StartPos, _StartPos, o->Owner->Angle, i, o->Owner, 20.0f);
-                CreateJoint(BITMAP_LAVA, _EndPos, _EndPos, o->Owner->Angle, 7 + i, o->Owner, 20.0f);
-                if (lavaTrace != nullptr)
-                    lavaTrace->joints += 2;
-                fAnimationFrame += fSpeedPerFrame;
-            }
         }
         vec3_t vLight, vAngle, vPos;
         Vector(1.0f, 1.0f, 1.0f, vLight);

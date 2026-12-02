@@ -192,6 +192,8 @@ public:
     float         Distance;
     float         AnimationFrame;
     float         PriorAnimationFrame;
+    // Reference-frame time an effect has not yet emitted for (fraction of a 25 FPS frame carried over).
+    float         EmissionCarry = 0.f;
     float	      AlphaTarget;
     float         Alpha;
 

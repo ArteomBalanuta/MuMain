@@ -151,6 +151,7 @@ void OBJECT::Initialize()
     Distance = 0.0f;
     AnimationFrame = 0.0f;
     PriorAnimationFrame = 0.0f;
+    EmissionCarry = 0.0f;
     AlphaTarget = 0.0f;
     Alpha = 0.0f;
 

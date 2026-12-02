@@ -424,6 +424,7 @@ void CreateEffect(int Type, vec3_t Position, vec3_t Angle, vec3_t Light, int Sub
             o->AlphaEnable = false;
             o->Alpha = 1.f;
             o->PriorAnimationFrame = 0.f;
+            o->EmissionCarry = 0.f;
 
             if (Scale <= 0.0f)
                 o->Scale = 0.9f;
