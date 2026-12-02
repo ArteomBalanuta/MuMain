@@ -966,7 +966,11 @@ int	getTargetCharacterKey(CHARACTER* c, int selected)
         return sc->Key;
     }
 
-    if (EnableGuildWar && sc->PK >= PVP_MURDERER2 && sc->GuildMarkIndex != -1 && wcscmp(GuildMark[Hero->GuildMarkIndex].GuildName, GuildMark[sc->GuildMarkIndex].GuildName) == 0)
+    // A guildless hero (or target) has no guild mark to compare, so never matches by guild.
+    const bool heroHasGuild = Hero->GuildMarkIndex >= 0 && Hero->GuildMarkIndex < MAX_MARKS;
+    const bool targetHasGuild = sc->GuildMarkIndex >= 0 && sc->GuildMarkIndex < MAX_MARKS;
+    if (EnableGuildWar && sc->PK >= PVP_MURDERER2 && heroHasGuild && targetHasGuild
+        && wcscmp(GuildMark[Hero->GuildMarkIndex].GuildName, GuildMark[sc->GuildMarkIndex].GuildName) == 0)
     {
         return  -1;
     }
