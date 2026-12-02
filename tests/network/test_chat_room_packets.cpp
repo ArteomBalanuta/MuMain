@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Network/IncomingPacketQueue.h"
+#include "Network/Server/WSclient.h"
 #include "UI/Social/ChatRoomPacketRoute.h"
 #include "UI/Social/SocialWindowManager.h"
 
@@ -121,6 +122,20 @@ void ReceiveOnPoolThread(const ReceivedPackets& packets)
     std::thread receiver(&Receive, std::cref(packets));
     receiver.join();
 }
+
+// No game-server connection: ProcessPacketCallback's game-server filter stops every packet that reaches it.
+class NoGameServer
+{
+public:
+    NoGameServer() { SocketClient = nullptr; }
+    ~NoGameServer() { SocketClient = m_previous; }
+
+    NoGameServer(const NoGameServer&) = delete;
+    NoGameServer& operator=(const NoGameServer&) = delete;
+
+private:
+    Connection* m_previous = SocketClient;
+};
 } // namespace
 
 TEST_CASE("A chat-room packet received off the main thread is translated only when the queue drains [network][chat]")
@@ -166,6 +181,23 @@ TEST_CASE("DispatchQueued translates for an open room only [network][chat]")
     CHECK(CUIChatWindow::FindRoomWindow(RoomHandle) == 0);
     CHECK_FALSE(UI::Social::ChatRoomPackets::DispatchQueued(Queued(RoomHandle, Marked(3))));
     CHECK(s_translations.size() == 1);
+}
+
+TEST_CASE("A chat-room packet drained through ProcessPacketCallback is translated for its room [network][chat]")
+{
+    ObservedRooms rooms;
+    NoGameServer noGameServer;
+    CUIChatWindow::BindConnection(RoomHandle, RoomWindow);
+
+    ReceiveOnPoolThread({{RoomHandle, Marked(1)}});
+    CHECK(s_translations.empty());
+
+    IncomingPacketQueue::Instance().DrainTo(&ProcessPacketCallback);
+
+    REQUIRE(s_translations.size() == 1);
+    CHECK(s_translations[0].window == RoomWindow);
+    CHECK(s_translations[0].bytes == Marked(1));
+    CHECK(IncomingPacketQueue::Instance().GetStats().depth == 0);
 }
 
 TEST_CASE("Chat-room packets are translated in arrival order [network][chat]")
