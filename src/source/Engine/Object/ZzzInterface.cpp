@@ -114,6 +114,25 @@ extern bool SelectFlag;
 extern void RegisterBuff(eBuffState buff, OBJECT* o, const int bufftime = 0);
 extern void UnRegisterBuff(eBuffState buff, OBJECT* o);
 
+namespace
+{
+bool IsGuildMarkIndex(int index)
+{
+    return index >= 0 && index < MAX_MARKS;
+}
+
+// Whether two characters' guild marks name the same guild. Two characters without a guild mark count as the same, one
+// without as different; neither is read from GuildMark.
+bool IsSameGuildMark(int a, int b)
+{
+    const bool hasA = IsGuildMarkIndex(a);
+    const bool hasB = IsGuildMarkIndex(b);
+    if (!hasA || !hasB)
+        return hasA == hasB;
+    return wcscmp(GuildMark[a].GuildName, GuildMark[b].GuildName) == 0;
+}
+} // namespace
+
 MovementSkill g_MovementSkill;
 
 DWORD g_dwLatestMagicTick;
@@ -555,11 +574,11 @@ bool CheckAttack_Fenrir(CHARACTER* c)
     }
     else if (::IsStrifeMap(gMapManager.WorldActive) && c != Hero && c->m_byGensInfluence != Hero->m_byGensInfluence)
     {
-        if (((wcscmp(GuildMark[Hero->GuildMarkIndex].GuildName, GuildMark[c->GuildMarkIndex].GuildName) == 0) || (g_pPartyManager->IsPartyMember(SelectedCharacter))) && (Core::Input::IsKeyDown(VK_CONTROL)))
+        if ((IsSameGuildMark(Hero->GuildMarkIndex, c->GuildMarkIndex) || (g_pPartyManager->IsPartyMember(SelectedCharacter))) && (Core::Input::IsKeyDown(VK_CONTROL)))
         {
             return true;
         }
-        else if ((wcscmp(GuildMark[Hero->GuildMarkIndex].GuildName, GuildMark[c->GuildMarkIndex].GuildName) != 0) && !g_pPartyManager->IsPartyMember(SelectedCharacter))
+        else if (!IsSameGuildMark(Hero->GuildMarkIndex, c->GuildMarkIndex) && !g_pPartyManager->IsPartyMember(SelectedCharacter))
         {
             return true;
         }
@@ -655,7 +674,7 @@ bool CheckAttack_Fenrir(CHARACTER* c)
         }
 
         if (EnableGuildWar && c->PK >= PVP_MURDERER2 && c->GuildMarkIndex != -1
-            && wcscmp(GuildMark[Hero->GuildMarkIndex].GuildName, GuildMark[c->GuildMarkIndex].GuildName) == 0)
+            && IsSameGuildMark(Hero->GuildMarkIndex, c->GuildMarkIndex))
         {
             return  false;
         }
@@ -754,7 +773,7 @@ bool CheckAttack()
             else
                 return true;
         }
-        else if (wcscmp(GuildMark[Hero->GuildMarkIndex].GuildName, GuildMark[c->GuildMarkIndex].GuildName) == 0)
+        else if (IsSameGuildMark(Hero->GuildMarkIndex, c->GuildMarkIndex))
         {
             if (g_pPartyManager->IsPartyMember(SelectedCharacter))
             {
@@ -891,7 +910,7 @@ bool CheckAttack()
         }
 
         if (EnableGuildWar && c->PK >= PVP_MURDERER2 && c->GuildMarkIndex != -1
-            && wcscmp(GuildMark[Hero->GuildMarkIndex].GuildName, GuildMark[c->GuildMarkIndex].GuildName) == 0)
+            && IsSameGuildMark(Hero->GuildMarkIndex, c->GuildMarkIndex))
         {
             return  false;
         }
@@ -966,11 +985,9 @@ int	getTargetCharacterKey(CHARACTER* c, int selected)
         return sc->Key;
     }
 
-    // A guildless hero (or target) has no guild mark to compare, so never matches by guild.
-    const bool heroHasGuild = Hero->GuildMarkIndex >= 0 && Hero->GuildMarkIndex < MAX_MARKS;
-    const bool targetHasGuild = sc->GuildMarkIndex >= 0 && sc->GuildMarkIndex < MAX_MARKS;
-    if (EnableGuildWar && sc->PK >= PVP_MURDERER2 && heroHasGuild && targetHasGuild
-        && wcscmp(GuildMark[Hero->GuildMarkIndex].GuildName, GuildMark[sc->GuildMarkIndex].GuildName) == 0)
+    // The target has a guild, so a guildless hero never matches it by guild.
+    if (EnableGuildWar && sc->PK >= PVP_MURDERER2 && IsGuildMarkIndex(sc->GuildMarkIndex)
+        && IsSameGuildMark(Hero->GuildMarkIndex, sc->GuildMarkIndex))
     {
         return  -1;
     }
