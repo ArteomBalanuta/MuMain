@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "Core/Utilities/Random.h"
+#include "Core/Utilities/Log/FxTrace.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Render/Models/ZzzBMD.h"
 #include "Engine/Object/ZzzInfomation.h"
@@ -10037,13 +10038,60 @@ namespace Render::Effects::Behaviors
         vec3_t Angle;
         float Matrix[3][4];
     {
+        FxTrace::LavaEffect* lavaTrace = nullptr;
+        if (FxTrace::Enabled())
+        {
+            auto& effects = FxTrace::LavaEffects();
+            auto found = effects.find(o);
+            // A pooled effect slot reused by a later cast: the owner's frame went backwards.
+            if (found != effects.end() && o->Owner->AnimationFrame + 0.5f < found->second.maxFrame)
+            {
+                FX_TRACE(L"[fxtrace] LAVA slot reused without retire: fx=%p calls=%d emissions=%d joints=%d\r\n",
+                         static_cast<void*>(o), found->second.moveCalls, found->second.emissions, found->second.joints);
+                effects.erase(found);
+                found = effects.end();
+            }
+            if (found == effects.end())
+            {
+                found = effects.emplace(o, FxTrace::LavaEffect{}).first;
+                found->second.firstFrame = o->Owner->AnimationFrame;
+                FX_TRACE(L"[fxtrace] LAVA first move: fx=%p owner=%p action=%d frame=%.2f keys=%d playSpeed=%.3f velocity=%.2f factor=%.3f\r\n",
+                         static_cast<void*>(o), static_cast<void*>(o->Owner), static_cast<int>(o->Owner->CurrentAction),
+                         o->Owner->AnimationFrame,
+                         static_cast<int>(Models[o->Owner->Type].Actions[PLAYER_SKILL_DRAGONLORE].NumAnimationKeys),
+                         Models[o->Owner->Type].Actions[PLAYER_SKILL_DRAGONLORE].PlaySpeed, o->Velocity,
+                         FPS_ANIMATION_FACTOR);
+            }
+            lavaTrace = &found->second;
+            ++lavaTrace->moveCalls;
+            lavaTrace->factorSum += FPS_ANIMATION_FACTOR;
+            if (o->Owner->AnimationFrame < lavaTrace->minFrame)
+                lavaTrace->minFrame = o->Owner->AnimationFrame;
+            if (o->Owner->AnimationFrame > lavaTrace->maxFrame)
+                lavaTrace->maxFrame = o->Owner->AnimationFrame;
+        }
+
         if (o->Owner->AnimationFrame > Models[o->Owner->Type].Actions[PLAYER_SKILL_DRAGONLORE].NumAnimationKeys
             || o->Owner->CurrentAction != PLAYER_SKILL_DRAGONLORE)
         {
+            if (lavaTrace != nullptr)
+            {
+                FX_TRACE(L"[fxtrace] LAVA retire: fx=%p reason=%ls frame=%.2f calls=%d avgFactor=%.3f firstFrame=%.2f minFrame=%.2f maxFrame=%.2f windowCalls=%d emissions=%d joints=%d\r\n",
+                         static_cast<void*>(o),
+                         o->Owner->CurrentAction != PLAYER_SKILL_DRAGONLORE ? L"action-changed" : L"past-last-key",
+                         o->Owner->AnimationFrame, lavaTrace->moveCalls,
+                         lavaTrace->moveCalls > 0 ? lavaTrace->factorSum / lavaTrace->moveCalls : 0.f,
+                         lavaTrace->firstFrame, lavaTrace->minFrame, lavaTrace->maxFrame, lavaTrace->windowCalls,
+                         lavaTrace->emissions, lavaTrace->joints);
+                FxTrace::LavaEffects().erase(o);
+                lavaTrace = nullptr;
+            }
             o->Live = false;
             o->LifeTime = 0;
             return true;
         }
+        if (lavaTrace != nullptr && o->Owner->AnimationFrame > 2 && o->Owner->AnimationFrame < 8)
+            ++lavaTrace->windowCalls;
         // A bitwise &, not &&: the random check draws whenever the frame is above 2.
         if (o->Owner->AnimationFrame > 2 && ((o->Owner->AnimationFrame < 8) & rand_fps_check(1)))
         {
@@ -10055,6 +10103,8 @@ namespace Render::Effects::Behaviors
             float fSpeedPerFrame = fActionSpeed / fDelay;
             float fAnimationFrame = o->Owner->AnimationFrame - fActionSpeed;
 
+            if (lavaTrace != nullptr)
+                ++lavaTrace->emissions;
             for (int i = 0; i < fDelay; i++)
             {
                 pModel->Animation(BoneTransform, fAnimationFrame, o->Owner->PriorAnimationFrame, o->Owner->PriorAction, o->Owner->Angle, o->Owner->HeadAngle, false, false);
@@ -10064,6 +10114,8 @@ namespace Render::Effects::Behaviors
 
                 CreateJoint(BITMAP_LAVA, _StartPos, _StartPos, o->Owner->Angle, i, o->Owner, 20.0f);
                 CreateJoint(BITMAP_LAVA, _EndPos, _EndPos, o->Owner->Angle, 7 + i, o->Owner, 20.0f);
+                if (lavaTrace != nullptr)
+                    lavaTrace->joints += 2;
                 fAnimationFrame += fSpeedPerFrame;
             }
         }

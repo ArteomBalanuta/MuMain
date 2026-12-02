@@ -20,6 +20,7 @@
 #include "GameLogic/Items/ItemCategories.h"
 #include "Data/GameData/ItemData/ItemModelSlots.h"
 #include "Data/GameData/ItemData/ItemType.h"
+#include "Core/Utilities/Log/FxTrace.h"
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -1418,9 +1419,16 @@ bool CMonkSystem::RageCreateEffect(OBJECT* _pObj, int _nSkill)
     case AT_SKILL_DRAGON_ROAR_STR:
     {
         if (m_bUseEffectOnce)
+        {
+            FX_TRACE(L"[fxtrace] DRAGONROAR create blocked by m_bUseEffectOnce: obj=%p skill=%d action=%d frame=%.2f\r\n",
+                     static_cast<void*>(_pObj), _nSkill, static_cast<int>(_pObj->CurrentAction), _pObj->AnimationFrame);
             return false;
+        }
 
         m_bUseEffectOnce = true;
+        FX_TRACE(L"[fxtrace] DRAGONROAR create lava + blow: obj=%p skill=%d action=%d frame=%.2f factor=%.3f\r\n",
+                 static_cast<void*>(_pObj), _nSkill, static_cast<int>(_pObj->CurrentAction), _pObj->AnimationFrame,
+                 FPS_ANIMATION_FACTOR);
 
         vec3_t vLight;
         Vector(1.0f, 1.0f, 1.0f, vLight);

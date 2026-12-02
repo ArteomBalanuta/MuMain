@@ -8,6 +8,7 @@
 #include "stdafx.h"
 #include "Render/Effects/AuraJointLifecycle.h"
 #include "Core/Utilities/Random.h"
+#include "Core/Utilities/Log/FxTrace.h"
 #include <execution>
 #include <optional>
 #include <algorithm>
@@ -2611,6 +2612,13 @@ bool AttackStage(CHARACTER* c, OBJECT* o)
 
     int iSkill = (c->Skill);
 
+    if (FxTrace::Enabled() && o->CurrentAction == PLAYER_ATTACK_DEATHSTAB && iSkill != AT_SKILL_DEATHSTAB
+        && iSkill != AT_SKILL_DEATHSTAB_STR && c->AttackTime <= 1.f + FPS_ANIMATION_FACTOR)
+    {
+        FX_TRACE(L"[fxtrace] DS action without DS skill: char=%p skill=%d AttackTime=%.2f factor=%.3f\r\n",
+                 static_cast<void*>(c), iSkill, c->AttackTime, FPS_ANIMATION_FACTOR);
+    }
+
     g_iLimitAttackTime = 15;
     switch (iSkill)
     {
@@ -2618,9 +2626,45 @@ bool AttackStage(CHARACTER* c, OBJECT* o)
     case AT_SKILL_DEATHSTAB_STR:
     {
         BMD* b = &Models[o->Type];
+        FxTrace::DeathStabCast* dsTrace = nullptr;
+        if (FxTrace::Enabled())
+        {
+            auto& casts = FxTrace::DeathStabCasts();
+            auto found = casts.find(c);
+            if (found != casts.end() && c->AttackTime < found->second.lastAttackTime)
+            {
+                const auto& old = found->second;
+                FX_TRACE(L"[fxtrace] DS cast restarted before AttackTime 12: char=%p last=%.2f calls=%d wind=%d spears=%d\r\n",
+                         static_cast<void*>(c), old.lastAttackTime, old.stageCalls, old.windBatches, old.spearPairs);
+                casts.erase(found);
+                found = casts.end();
+            }
+            if (found == casts.end())
+            {
+                found = casts.emplace(c, FxTrace::DeathStabCast{}).first;
+                found->second.firstAttackTime = c->AttackTime;
+                FX_TRACE(L"[fxtrace] DS start: char=%p hero=%d skill=%d action=%d AttackTime=%.2f factor=%.3f linkBone=%d numBones=%d target=%d\r\n",
+                         static_cast<void*>(c), c == Hero ? 1 : 0, iSkill, static_cast<int>(o->CurrentAction), c->AttackTime,
+                         FPS_ANIMATION_FACTOR, static_cast<int>(c->Weapon[Hand].LinkBone), static_cast<int>(b->NumBones),
+                         static_cast<int>(c->TargetCharacter));
+            }
+            dsTrace = &found->second;
+            ++dsTrace->stageCalls;
+            dsTrace->lastAttackTime = c->AttackTime;
+            dsTrace->factorSum += FPS_ANIMATION_FACTOR;
+            if (2 <= c->AttackTime && c->AttackTime <= 8)
+                ++dsTrace->windowCalls;
+            if (6 <= c->AttackTime && c->AttackTime <= 12)
+                ++dsTrace->spearWindowCalls;
+        }
 
         if (b->Bones[c->Weapon[Hand].LinkBone].Dummy || c->Weapon[Hand].LinkBone >= b->NumBones)
         {
+            if (dsTrace != nullptr && dsTrace->stageCalls == 1)
+            {
+                FX_TRACE(L"[fxtrace] DS weapon-bone guard broke out: char=%p linkBone=%d numBones=%d\r\n",
+                         static_cast<void*>(c), static_cast<int>(c->Weapon[Hand].LinkBone), static_cast<int>(b->NumBones));
+            }
             break;
         }
 
@@ -2634,6 +2678,8 @@ bool AttackStage(CHARACTER* c, OBJECT* o)
 
         if (2 <= c->AttackTime && c->AttackTime <= 8 && rand_fps_check(1))
         {
+            if (dsTrace != nullptr)
+                ++dsTrace->windBatches;
             for (int j = 0; j < 3; ++j)
             {
                 vec3_t CurPos;
@@ -2663,6 +2709,8 @@ bool AttackStage(CHARACTER* c, OBJECT* o)
             // One spear every reference frame, as at 25 FPS; rand_fps_check(2) halves the spears for cheaper casts.
             if (rand_fps_check(1))
             {
+                if (dsTrace != nullptr)
+                    ++dsTrace->spearPairs;
                 vec3_t Position;
 
                 //memcpy( Position, o->Position, sizeof ( vec3_t));
@@ -2687,11 +2735,23 @@ bool AttackStage(CHARACTER* c, OBJECT* o)
                 {
                     // PlayBuffer( SOUND_THUNDER01);
                     to->m_byHurtByDeathstab = 35;
+                    if (dsTrace != nullptr)
+                        dsTrace->hurtFlagSet = true;
                 }
             }
         }
         if (c->AttackTime >= 12)
         {
+            if (dsTrace != nullptr)
+            {
+                FX_TRACE(L"[fxtrace] DS end: char=%p calls=%d avgFactor=%.3f firstAT=%.2f lastAT=%.2f windWindowCalls=%d windBatches=%d spearWindowCalls=%d spearPairs=%d hurtFlag=%d\r\n",
+                         static_cast<void*>(c), dsTrace->stageCalls,
+                         dsTrace->stageCalls > 0 ? dsTrace->factorSum / dsTrace->stageCalls : 0.f,
+                         dsTrace->firstAttackTime, dsTrace->lastAttackTime, dsTrace->windowCalls, dsTrace->windBatches,
+                         dsTrace->spearWindowCalls, dsTrace->spearPairs, dsTrace->hurtFlagSet ? 1 : 0);
+                FxTrace::DeathStabCasts().erase(c);
+                dsTrace = nullptr;
+            }
             c->AttackTime = g_iLimitAttackTime;
         }
     }
