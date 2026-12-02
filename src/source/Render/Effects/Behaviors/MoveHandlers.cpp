@@ -7650,12 +7650,12 @@ namespace Render::Effects::Behaviors
                     SetEarthQuakeAt(o->Position, 0.f);
                 }
 
-                if ((int)o->LifeTime == 23)
+                if (o->LifeTime >= 23 && o->LifeTime - FPS_ANIMATION_FACTOR < 23)
                 {
                     Vector(0.3f, 0.3f, 1.0f, vLight);
-                    CreateEffectFpsChecked(MODEL_NIGHTWATER_01, o->Position, o->Angle, vLight, 0, o);
-                    CreateEffectFpsChecked(MODEL_NIGHTWATER_01, o->Position, o->Angle, vLight, 0, o);
-                    CreateEffectFpsChecked(MODEL_KNIGHT_PLANCRACK_A, o->Position, o->Angle, vLight, 0, o, 0, 0, 0, 0, 1.2f);
+                    CreateEffect(MODEL_NIGHTWATER_01, o->Position, o->Angle, vLight, 0, o);
+                    CreateEffect(MODEL_NIGHTWATER_01, o->Position, o->Angle, vLight, 0, o);
+                    CreateEffect(MODEL_KNIGHT_PLANCRACK_A, o->Position, o->Angle, vLight, 0, o, 0, 0, 0, 0, 1.2f);
 
                     vec3_t vDir, vPos, vAngle;
                     VectorSubtract(o->StartPosition, o->Position, vDir);
@@ -7675,7 +7675,7 @@ namespace Render::Effects::Behaviors
                         {
                             vAngle[2] -= (Random::Rand() % 20 + 10);
                         }
-                        CreateEffectFpsChecked(MODEL_KNIGHT_PLANCRACK_B, vPos, vAngle, vLight, 0, o, 0, 0, 0, 0, 1.0f);
+                        CreateEffect(MODEL_KNIGHT_PLANCRACK_B, vPos, vAngle, vLight, 0, o, 0, 0, 0, 0, 1.0f);
                     }
                 }
 
@@ -7709,15 +7709,15 @@ namespace Render::Effects::Behaviors
                     }
                 }
 
-                if ((int)o->LifeTime == 23)
+                if (o->LifeTime >= 23 && o->LifeTime - FPS_ANIMATION_FACTOR < 23)
                 {
                     vec3_t vLight;
                     Vector(0.5f, 0.5f, 1.f, vLight);
 
                     Vector(0.3f, 0.3f, 1.0f, vLight);
-                    CreateEffectFpsChecked(MODEL_NIGHTWATER_01, o->Position, o->Angle, vLight, 0, o, -1, 0, 0, 0, 2.f);
-                    CreateEffectFpsChecked(MODEL_NIGHTWATER_01, o->Position, o->Angle, vLight, 0, o, -1, 0, 0, 0, 1.f);
-                    CreateEffectFpsChecked(MODEL_RAKLION_BOSS_CRACKEFFECT, o->Position, o->Angle, vLight, 0, o, -1, 0, 0, 0, 0.2f);
+                    CreateEffect(MODEL_NIGHTWATER_01, o->Position, o->Angle, vLight, 0, o, -1, 0, 0, 0, 2.f);
+                    CreateEffect(MODEL_NIGHTWATER_01, o->Position, o->Angle, vLight, 0, o, -1, 0, 0, 0, 1.f);
+                    CreateEffect(MODEL_RAKLION_BOSS_CRACKEFFECT, o->Position, o->Angle, vLight, 0, o, -1, 0, 0, 0, 0.2f);
 
                     vec3_t vPos, vResult;
                     vec3_t vAngle;
@@ -7730,7 +7730,7 @@ namespace Render::Effects::Behaviors
                         VectorRotate(vPos, Matrix, vResult);
                         VectorAdd(vResult, o->Position, vResult);
 
-                        CreateEffectFpsChecked(MODEL_STONE1 + Random::Rand() % 2, vResult, o->Angle, o->Light, 13);
+                        CreateEffect(MODEL_STONE1 + Random::Rand() % 2, vResult, o->Angle, o->Light, 13);
                     }
                 }
 
@@ -7751,7 +7751,7 @@ namespace Render::Effects::Behaviors
                 SetEarthQuakeAt(o->Position, 0.f);
             }
 
-            if ((int)o->LifeTime == 30)
+            if (o->LifeTime >= 30 && o->LifeTime - FPS_ANIMATION_FACTOR < 30)
             {
                 Vector(1.0f, 1.0f, 1.0f, vLight);
                 vec3_t vDir, vPos, vAngle;
@@ -7762,10 +7762,10 @@ namespace Render::Effects::Behaviors
                 VectorAdd(o->Position, vPos, vPos);
                 VectorCopy(o->Owner->Angle, vAngle);
                 vAngle[2] += (Random::Rand() % 40 + 140);
-                CreateEffectFpsChecked(MODEL_DRAGON_LOWER_DUMMY, vPos, vAngle, vLight, 0, o, 0, 0, 0, 0, 0.8f);
+                CreateEffect(MODEL_DRAGON_LOWER_DUMMY, vPos, vAngle, vLight, 0, o, 0, 0, 0, 0, 0.8f);
 
                 Vector(1.0f, 1.0f, 1.0f, vLight);
-                CreateEffectFpsChecked(BITMAP_LIGHT_RED, vPos, vAngle, vLight, 4, o, -1, 0, 0, 0, 3.0f);
+                CreateEffect(BITMAP_LIGHT_RED, vPos, vAngle, vLight, 4, o, -1, 0, 0, 0, 3.0f);
             }
         }
     }

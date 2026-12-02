@@ -97,6 +97,13 @@ OPERATE      Operates[MAX_OPERATES];
 //int   World = -1;
 float EarthQuake;
 
+namespace
+{
+// The rendered frame in which a source last set the shake.
+bool s_earthQuakeSetOnce = false;
+unsigned int s_earthQuakeSetFrame = 0;
+} // namespace
+
 bool SetEarthQuakeAt(const vec3_t sourcePosition, float magnitude)
 {
     if (Hero == nullptr) return false;
@@ -108,7 +115,14 @@ bool SetEarthQuakeAt(const vec3_t sourcePosition, float magnitude)
     const float distSq = dx * dx + dy * dy;
     if (distSq >= kShakeRadius * kShakeRadius) return false;
 
-    EarthQuake = magnitude * (1.f - sqrtf(distSq) / kShakeRadius);
+    const float shake = magnitude * (1.f - sqrtf(distSq) / kShakeRadius);
+    const bool alreadySetThisFrame = s_earthQuakeSetOnce && s_earthQuakeSetFrame == RENDERED_FRAME;
+    if (alreadySetThisFrame && fabsf(shake) <= fabsf(EarthQuake))
+        return true;
+
+    EarthQuake = shake;
+    s_earthQuakeSetOnce = true;
+    s_earthQuakeSetFrame = RENDERED_FRAME;
     return true;
 }
 
