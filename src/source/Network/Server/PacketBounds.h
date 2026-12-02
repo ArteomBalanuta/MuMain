@@ -19,6 +19,7 @@ namespace Network::PacketBounds
 // entries do.
 [[nodiscard]] std::optional<int> CharacterListEntryCount(std::span<const BYTE> packet);
 
-// Whether the Devil Square rank packet (C1 93) holds its header and its m_Count results.
+// Whether the Devil Square rank packet (C1 93) holds its header and its m_Count results. A count of 200 or more is
+// a Blood Castle (0xFF) or Chaos Castle (0xFE) score instead, which holds exactly one result.
 [[nodiscard]] bool HoldsDevilSquareRanks(std::span<const BYTE> packet);
 } // namespace Network::PacketBounds
