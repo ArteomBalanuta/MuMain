@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 
 namespace
 {
@@ -57,6 +58,8 @@ SpriteDrawFlags s_spriteDrawn{};
 int s_spritesUsed = 0;
 // Sprites this frame asked for once every slot was taken; ClearSprites reports them.
 int s_spritesDropped = 0;
+// Whether the last report said frames drop sprites; a frame reports only when that changes.
+bool s_droppingReported = false;
 
 // The slots at the end of this frame's whose sprite ended since (its owner was removed, the map changed) are taken
 // again. Each slot is given back at most once for each time it was taken, so creating stays O(1) on average.
@@ -68,14 +71,28 @@ void ReleaseEndedSlotsAtEnd()
     }
 }
 
+const std::shared_ptr<spdlog::logger>& RenderLog()
+{
+    static const std::shared_ptr<spdlog::logger> logger = mu::log::Get("render");
+    return logger;
+}
+
+// Logs when frames start dropping sprites (with that frame's count) and when they stop, not every frame.
 void ReportDroppedSprites()
 {
-    if (s_spritesDropped == 0)
+    const bool dropping = s_spritesDropped > 0;
+    if (dropping == s_droppingReported)
     {
         return;
     }
-    MU_LOG_WARN(mu::log::Get("render"), "{} sprites were not created last frame: all {} sprite slots were taken",
-                s_spritesDropped, MAX_SPRITES);
+    s_droppingReported = dropping;
+    if (dropping)
+    {
+        MU_LOG_WARN(RenderLog(), "{} sprites were not created last frame: all {} sprite slots were taken",
+                    s_spritesDropped, MAX_SPRITES);
+        return;
+    }
+    MU_LOG_INFO(RenderLog(), "Every sprite was created again last frame");
 }
 } // namespace
 
