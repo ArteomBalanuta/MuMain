@@ -37,7 +37,8 @@ PetActionUnicorn::~PetActionUnicorn() {}
 
 bool PetActionUnicorn::Release(OBJECT* obj, CHARACTER* Owner)
 {
-    DeleteEffect(BITMAP_PIN_LIGHT);
+    // Only this Unicorn's pin lights: another player's Unicorn keeps its own.
+    DeleteEffect(BITMAP_PIN_LIGHT, obj);
 
     return TRUE;
 }
