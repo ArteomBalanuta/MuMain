@@ -124,7 +124,7 @@ void CMapManager::LoadMapModels()
         gLoadData.AccessModel(MODEL_BOSS_HEAD, L"Data\\Object6\\", L"BossHead", 1);
         gLoadData.AccessModel(MODEL_PRINCESS, L"Data\\Object6\\", L"Princess", 1);
         for (int i = MODEL_BIG_METEO1; i <= MODEL_PRINCESS; i++)
-            gLoadData.OpenTexture(i, L"Object6\\", GL_NEAREST);
+            gLoadData.OpenTexture(i, L"Object6\\", GL_CLAMP_TO_EDGE);
         break;
     case WD_6STADIUM:
         gLoadData.AccessModel(MODEL_BUG01, L"Data\\Object7\\", L"Bug", 1);
