@@ -9446,13 +9446,13 @@ namespace Render::Effects::Behaviors
             b->TransformByObjectBone(position, o->Owner, 0, Relative);
 
             Vector(60.0f, 0.0f, Angle[2] - 180, Angle);
-            CreateEffectFpsChecked(MODEL_SHOCKWAVE01, position, Angle, Light, 0, o->Owner, -1, 0, 0, 0, 1.0f);
-            CreateEffectFpsChecked(MODEL_WOLF_HEAD_EFFECT2, o->Position, o->Angle, o->Light, 3, o->Owner);
+            CreateEffect(MODEL_SHOCKWAVE01, position, Angle, Light, 0, o->Owner, -1, 0, 0, 0, 1.0f);
+            CreateEffect(MODEL_WOLF_HEAD_EFFECT2, o->Position, o->Angle, o->Light, 3, o->Owner);
 
             if (o->Owner->m_sTargetIndex < 0)
                 return true;
 
-            CreateEffectFpsChecked(BITMAP_DAMAGE1, CharactersClient[o->Owner->m_sTargetIndex].Object.Position, Angle, Light, 0, o->Owner, -1, 0, 0, 0, 1.4f);
+            CreateEffect(BITMAP_DAMAGE1, CharactersClient[o->Owner->m_sTargetIndex].Object.Position, Angle, Light, 0, o->Owner, -1, 0, 0, 0, 1.4f);
             StopBuffer(SOUND_RAGESKILL_GIANTSWING_ATTACK, true);
             PlayBuffer(SOUND_RAGESKILL_GIANTSWING_ATTACK);
             o->LifeTime = 45;
@@ -9467,21 +9467,21 @@ namespace Render::Effects::Behaviors
             Vector(-80.0f, 120.0f, 0.0f, Relative);
             b->TransformByObjectBone(position, o->Owner, 4, Relative);
             Vector(90.f, 0.0f, Angle[2] - 180, Angle);
-            CreateEffectFpsChecked(MODEL_SHOCKWAVE02, position, Angle, Light, 0, o->Owner, -1, 0, 0, 0, 0.5f);
-            CreateEffectFpsChecked(MODEL_WOLF_HEAD_EFFECT2, o->Position, o->Angle, o->Light, 5, o->Owner);
+            CreateEffect(MODEL_SHOCKWAVE02, position, Angle, Light, 0, o->Owner, -1, 0, 0, 0, 0.5f);
+            CreateEffect(MODEL_WOLF_HEAD_EFFECT2, o->Position, o->Angle, o->Light, 5, o->Owner);
 
             Vector(1.0f, 1.0f, 1.0f, Light);
             Vector(-80.0f, 20.0f, 0.0f, vPosition);
             b->TransformByObjectBone(vPosition, o->Owner, 4, vPosition);
             Vector(90.0f, Angle[1], Angle[2], Angle);
-            CreateEffectFpsChecked(MODEL_SHOCKWAVE_SPIN01, vPosition, Angle, Light, 0, o->Owner, -1, 0, 0, 0, 0.5f);
-            CreateEffectFpsChecked(MODEL_SHOCKWAVE_SPIN01, vPosition, Angle, Light, 1, o->Owner, -1, 0, 0, 0, 0.9f);
+            CreateEffect(MODEL_SHOCKWAVE_SPIN01, vPosition, Angle, Light, 0, o->Owner, -1, 0, 0, 0, 0.5f);
+            CreateEffect(MODEL_SHOCKWAVE_SPIN01, vPosition, Angle, Light, 1, o->Owner, -1, 0, 0, 0, 0.9f);
 
             if (o->Owner->m_sTargetIndex < 0)
                 return true;
 
             VectorCopy(CharactersClient[o->Owner->m_sTargetIndex].Object.Position, vPosition);
-            CreateEffectFpsChecked(BITMAP_SHINY + 4, vPosition, o->Angle, Light, 0, o->Owner, -1, 0, 0, 0, 1.9f);
+            CreateEffect(BITMAP_SHINY + 4, vPosition, o->Angle, Light, 0, o->Owner, -1, 0, 0, 0, 1.9f);
             StopBuffer(SOUND_RAGESKILL_GIANTSWING_ATTACK, true);
             PlayBuffer(SOUND_RAGESKILL_GIANTSWING_ATTACK);
             o->LifeTime = 20;
@@ -10147,14 +10147,14 @@ namespace Render::Effects::Behaviors
         if (o->Owner->AnimationFrame > 5 && o->LifeTime > 100)
         {
             Vector(1.0f, 0.12f, 0.0f, vLight);
-            CreateEffectFpsChecked(MODEL_SHOCKWAVE01, o->Owner->Position, vAngle, vLight, 1, o->Owner, -1, 0, 0, 0, 1.0f);
+            CreateEffect(MODEL_SHOCKWAVE01, o->Owner->Position, vAngle, vLight, 1, o->Owner, -1, 0, 0, 0, 1.0f);
             o->LifeTime = 95;
         }
 
         if (o->Owner->AnimationFrame > 5 && o->LifeTime > 80)
         {
             Vector(1.0f, 0.1f, 0.0f, vLight);
-            CreateEffectFpsChecked(MODEL_SHOCKWAVE_GROUND01, o->Position, o->Angle, vLight, 1, o, -1, 0, 0, 0, 1.0f);
+            CreateEffect(MODEL_SHOCKWAVE_GROUND01, o->Position, o->Angle, vLight, 1, o, -1, 0, 0, 0, 1.0f);
             o->LifeTime = 80;
         }
 
@@ -10225,7 +10225,7 @@ namespace Render::Effects::Behaviors
         {
             vec3_t vLight;
             Vector(1.0f, 1.0f, 1.0f, vLight);
-            CreateEffectFpsChecked(BITMAP_LIGHT_RED, o->Position, o->Angle, vLight, 1, o, -1, 0, 0, 0, 15.0f);
+            CreateEffect(BITMAP_LIGHT_RED, o->Position, o->Angle, vLight, 1, o, -1, 0, 0, 0, 15.0f);
             o->LifeTime = 80;
         }
         o->Alpha *= pow(0.96f, FPS_ANIMATION_FACTOR);
@@ -10344,7 +10344,8 @@ namespace Render::Effects::Behaviors
 
             if ((int)o->LifeTime == 2)
             {
-                CreateEffectFpsChecked(MODEL_VOLCANO_OF_MONK, o->Position, o->Angle, o->Light, 1, o, -1, 0, 0, 0, 1.0f);
+                CreateEffect(MODEL_VOLCANO_OF_MONK, o->Position, o->Angle, o->Light, 1, o, -1, 0, 0, 0, 1.0f);
+                FX_TRACE(L"[fxtrace] VOLCANO eruption created: parent=%p\r\n", static_cast<void*>(o));
                 o->LifeTime = 0;
                 o->Live = false;
             }

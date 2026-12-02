@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "Core/Platform/Quit.h"
 #include "Core/Utilities/Random.h"
+#include "Core/Utilities/Log/FxTrace.h"
 #include "App/Control/ControlTaps.h"
 #include "Audio/SoundPlaces.h"
 #include "Core/Utilities/Log/MuLogger.h"
@@ -5322,6 +5323,12 @@ BOOL ReceiveMagic(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
         {
             CreateEffect(MODEL_VOLCANO_OF_MONK, to->Position, to->Angle, vLight, g_CMonkSystem.GetLowerEffCnt(), to, -1,
                          0, 0, 0, 0.8f);
+            FX_TRACE(L"[fxtrace] DRAGONROAR hit: target=%p volcano spawned subtype=%d\r\n", static_cast<void*>(to),
+                     g_CMonkSystem.GetLowerEffCnt());
+        }
+        else
+        {
+            FX_TRACE(L"[fxtrace] DRAGONROAR hit: target=%p volcano cap reached (4 per cast)\r\n", static_cast<void*>(to));
         }
 
         CreateEffect(MODEL_TARGETMON_EFFECT, to->Position, to->Angle, vLight, 0, to, -1, 0, 0, 0, 1.0f);
