@@ -8215,6 +8215,13 @@ namespace Render::Effects::Behaviors
         vec3_t Angle;
         vec3_t Position;
         float Matrix[3][4];
+        // Each stage, sound and impact fires once, in the frame LifeTime crosses its value (the frame's decrement
+        // follows this handler). The stages chain the next sword effect, so a lost or repeated one breaks or
+        // multiplies the whole sequence.
+        const auto crosses = [o](float lifeTime)
+        {
+            return o->LifeTime >= lifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < lifeTime;
+        };
     {
         if (o->SubType == 0)
         {
@@ -8698,35 +8705,35 @@ namespace Render::Effects::Behaviors
             case MODEL_SWORDLEFT01_EMPIREGUARDIAN_BOSS_GAION_:
             case MODEL_SWORDRIGHT01_EMPIREGUARDIAN_BOSS_GAION_:
             {
-                if ((int)o->LifeTime == 5)
+                if (crosses(5.f))
                 {
-                    CreateEffectFpsChecked(o->Type, o->Position, o->Angle, o->Light, 11, o->Owner, -1, 0, 0, 0, o->Scale);
+                    CreateEffect(o->Type, o->Position, o->Angle, o->Light, 11, o->Owner, -1, 0, 0, 0, o->Scale);
                 }
             }
             break;
             case MODEL_SWORDRIGHT02_EMPIREGUARDIAN_BOSS_GAION_:
             case MODEL_SWORDLEFT02_EMPIREGUARDIAN_BOSS_GAION_:
             {
-                if ((int)o->LifeTime == 3)
+                if (crosses(3.f))
                 {
-                    CreateEffectFpsChecked(o->Type, o->Position, o->Angle, o->Light, 11, o->Owner, -1, 0, 0, 0, o->Scale);
+                    CreateEffect(o->Type, o->Position, o->Angle, o->Light, 11, o->Owner, -1, 0, 0, 0, o->Scale);
                 }
             }
             break;
             case MODEL_EMPIREGUARDIANBOSS_FRAMESTRIKE:
             {
-                if ((int)o->LifeTime == 10)
+                if (crosses(10.f))
                 {
-                    CreateEffectFpsChecked(MODEL_SWORDMAIN01_EMPIREGUARDIAN_BOSS_GAION_,
+                    CreateEffect(MODEL_SWORDMAIN01_EMPIREGUARDIAN_BOSS_GAION_,
                         o->Position, o->Angle, o->Light, 11, o->Owner, -1, 0, 0, 0, o->Scale);
                 }
             }
             break;
             case MODEL_SWORDMAIN01_EMPIREGUARDIAN_BOSS_GAION_:
             {
-                if ((int)o->LifeTime == 1)
+                if (crosses(1.f))
                 {
-                    CreateEffectFpsChecked(MODEL_EMPIREGUARDIANBOSS_FRAMESTRIKE,
+                    CreateEffect(MODEL_EMPIREGUARDIANBOSS_FRAMESTRIKE,
                         o->Position, o->Angle, o->Light, 1,
                         o->Owner, -1, 0, 0, 0, o->Scale);
                 }
@@ -8738,7 +8745,7 @@ namespace Render::Effects::Behaviors
             case MODEL_SWORDRIGHT01_EMPIREGUARDIAN_BOSS_GAION_:
             case MODEL_SWORDLEFT01_EMPIREGUARDIAN_BOSS_GAION_:
             {
-                if ((int)o->LifeTime == o->ExtState - 1)
+                if (crosses(static_cast<float>(o->ExtState - 1)))
                 {
                     //PlayBuffer( SOUND_ASSASSIN );
                     PlayBuffer(SOUND_BLOODATTACK);
@@ -8748,7 +8755,7 @@ namespace Render::Effects::Behaviors
             case MODEL_SWORDRIGHT02_EMPIREGUARDIAN_BOSS_GAION_:
             case MODEL_SWORDLEFT02_EMPIREGUARDIAN_BOSS_GAION_:
             {
-                if ((int)o->LifeTime == o->ExtState - 1)
+                if (crosses(static_cast<float>(o->ExtState - 1)))
                 {
                     PlayBuffer(SOUND_ATTACK_MELEE_HIT5);
                     //PlayBuffer( SOUND_ASSASSIN );
@@ -8757,7 +8764,7 @@ namespace Render::Effects::Behaviors
             break;
             case MODEL_EMPIREGUARDIANBOSS_FRAMESTRIKE:
             {
-                if ((int)o->LifeTime == o->ExtState - 5)
+                if (crosses(static_cast<float>(o->ExtState - 5)))
                 {
                     PlayBuffer(SOUND_SKILL_FLAME_STRIKE);
                 }
@@ -8809,7 +8816,9 @@ namespace Render::Effects::Behaviors
             case MODEL_SWORDLEFT02_EMPIREGUARDIAN_BOSS_GAION_:
             {
                 // - SWORD POSTEFFECT
-                if ((int)o->LifeTime == 0)
+                // Once, in the frame the effect retires (MoveEffect destroys it when LifeTime reaches 0 after this
+                // handler). The handler never runs at LifeTime 0, so a crossing of 0 is the retiring frame.
+                if (o->LifeTime - FPS_ANIMATION_FACTOR <= 0.f)
                 {
                     OBJECT* oHighHier = o->Owner;
 
@@ -8817,7 +8826,7 @@ namespace Render::Effects::Behaviors
                     Vector(0.0f, 0.0f, 0.0f, v3RelativePos);
                     Vector(0.0f, 0.0f, 0.0f, v3OwnerBonePos);
 
-                    CreateEffectFpsChecked(o->Type, oHighHier->Position, oHighHier->Angle, oHighHier->Light,
+                    CreateEffect(o->Type, oHighHier->Position, oHighHier->Angle, oHighHier->Light,
                         11, o->Owner, -1, 0, 0, 0, o->Scale);
                 }
 
@@ -8829,7 +8838,7 @@ namespace Render::Effects::Behaviors
             break;
             case MODEL_SWORDMAIN01_EMPIREGUARDIAN_BOSS_GAION_:
             {
-                if ((int)o->LifeTime == 40)
+                if (crosses(40.f))
                 {
                     vec34_t Matrix;
                     vec3_t vAngle, vDirection, vPosition, vLight;
@@ -8845,16 +8854,16 @@ namespace Render::Effects::Behaviors
                         VectorRotate(vDirection, Matrix, vPosition);
                         VectorAdd(vPosition, o->Light, vPosition);
 
-                        CreateEffectFpsChecked(BITMAP_JOINT_THUNDER, vPosition, o->Angle, vLight, 1);
+                        CreateEffect(BITMAP_JOINT_THUNDER, vPosition, o->Angle, vLight, 1);
                     }
 
                     Vector(1.f, 1.f, 1.f, vLight);
                     VectorCopy(o->Light, vPosition);
 
-                    CreateEffectFpsChecked(BITMAP_CRATER, vPosition, o->Angle, vLight, 2, NULL, -1, 0, 0, 0, 1.5f);
+                    CreateEffect(BITMAP_CRATER, vPosition, o->Angle, vLight, 2, NULL, -1, 0, 0, 0, 1.5f);
                     for (int iu = 0; iu < 20; iu++)
                     {
-                        CreateEffectFpsChecked(MODEL_STONE2, vPosition, o->Angle, vLight);
+                        CreateEffect(MODEL_STONE2, vPosition, o->Angle, vLight);
                     }
 
                     vec3_t	v3Pos;
@@ -8865,48 +8874,48 @@ namespace Render::Effects::Behaviors
                     v3Pos[0] = vPosition[0] + ((Random::Rand() % iLimitPos) - (iLimitPos * 0.5f));
                     v3Pos[1] = vPosition[1] + ((Random::Rand() % iLimitPos) - (iLimitPos * 0.5f));
                     v3Pos[2] = vPosition[2] + ((Random::Rand() % iLimitPos) - (iLimitPos * 0.5f));
-                    CreateParticleFpsChecked(BITMAP_CLUD64, v3Pos, o->Angle, vLight, 7, 2.0f);
+                    CreateParticle(BITMAP_CLUD64, v3Pos, o->Angle, vLight, 7, 2.0f);
 
                     v3Pos[0] = vPosition[0] + ((Random::Rand() % iLimitPos) - (iLimitPos * 0.5f));
                     v3Pos[1] = vPosition[1] + ((Random::Rand() % iLimitPos) - (iLimitPos * 0.5f));
                     v3Pos[2] = vPosition[2] + ((Random::Rand() % iLimitPos) - (iLimitPos * 0.5f));
-                    CreateParticleFpsChecked(BITMAP_CLUD64, v3Pos, o->Angle, vLight, 7, 2.0f);
+                    CreateParticle(BITMAP_CLUD64, v3Pos, o->Angle, vLight, 7, 2.0f);
 
                     v3Pos[0] = vPosition[0] + ((Random::Rand() % iLimitPos) - (iLimitPos * 0.5f));
                     v3Pos[1] = vPosition[1] + ((Random::Rand() % iLimitPos) - (iLimitPos * 0.5f));
                     v3Pos[2] = vPosition[2] + ((Random::Rand() % iLimitPos) - (iLimitPos * 0.5f));
-                    CreateParticleFpsChecked(BITMAP_CLUD64, v3Pos, o->Angle, vLight, 7, 2.0f);
+                    CreateParticle(BITMAP_CLUD64, v3Pos, o->Angle, vLight, 7, 2.0f);
 
                     v3Pos[0] = vPosition[0] + ((Random::Rand() % iLimitPos) - (iLimitPos * 0.5f));
                     v3Pos[1] = vPosition[1] + ((Random::Rand() % iLimitPos) - (iLimitPos * 0.5f));
                     v3Pos[2] = vPosition[2] + ((Random::Rand() % iLimitPos) - (iLimitPos * 0.5f));
-                    CreateParticleFpsChecked(BITMAP_CLUD64, v3Pos, o->Angle, vLight, 7, 2.0f);
+                    CreateParticle(BITMAP_CLUD64, v3Pos, o->Angle, vLight, 7, 2.0f);
 
                     v3Pos[0] = vPosition[0] + ((Random::Rand() % iLimitPos) - (iLimitPos * 0.5f));
                     v3Pos[1] = vPosition[1] + ((Random::Rand() % iLimitPos) - (iLimitPos * 0.5f));
                     v3Pos[2] = vPosition[2] + ((Random::Rand() % iLimitPos) - (iLimitPos * 0.5f));
-                    CreateParticleFpsChecked(BITMAP_CLUD64, v3Pos, o->Angle, vLight, 7, 2.0f);
+                    CreateParticle(BITMAP_CLUD64, v3Pos, o->Angle, vLight, 7, 2.0f);
 
                     v3Pos[0] = vPosition[0] + ((Random::Rand() % iLimitPos) - (iLimitPos * 0.5f));
                     v3Pos[1] = vPosition[1] + ((Random::Rand() % iLimitPos) - (iLimitPos * 0.5f));
                     v3Pos[2] = vPosition[2] + ((Random::Rand() % iLimitPos) - (iLimitPos * 0.5f));
-                    CreateParticleFpsChecked(BITMAP_CLUD64, v3Pos, o->Angle, vLight, 7, 2.0f);
+                    CreateParticle(BITMAP_CLUD64, v3Pos, o->Angle, vLight, 7, 2.0f);
 
                     Vector(0.3f, 0.2f, 1.f, vLight);
-                    CreateEffectFpsChecked(BITMAP_SHOCK_WAVE, vPosition, o->Angle, vLight, 11);
-                    CreateEffectFpsChecked(BITMAP_SHOCK_WAVE, vPosition, o->Angle, vLight, 11);
+                    CreateEffect(BITMAP_SHOCK_WAVE, vPosition, o->Angle, vLight, 11);
+                    CreateEffect(BITMAP_SHOCK_WAVE, vPosition, o->Angle, vLight, 11);
 
                     vPosition[2] += 100.0f;
                     Vector(0.0f, 0.2f, 1.0f, vLight);
-                    CreateEffectFpsChecked(MODEL_EFFECT_THUNDER_NAPIN_ATTACK_1, vPosition, o->Angle, vLight, 1, NULL, -1, 0, 0, 0, 1.0f);
+                    CreateEffect(MODEL_EFFECT_THUNDER_NAPIN_ATTACK_1, vPosition, o->Angle, vLight, 1, NULL, -1, 0, 0, 0, 1.0f);
                 }
             }
             break;
             }
 
-            if ((int)o->LifeTime == 15)
+            if (crosses(15.f))
             {
-                CreateEffectFpsChecked(o->Type, o->Position, o->Angle, o->Light, 12, o->Owner, -1, 0, 0, 0, o->Scale);
+                CreateEffect(o->Type, o->Position, o->Angle, o->Light, 12, o->Owner, -1, 0, 0, 0, o->Scale);
             }
 
             int	iSwordOnTheLand = (o->ExtState / 2) + 5;
@@ -8915,17 +8924,17 @@ namespace Render::Effects::Behaviors
                 SetEarthQuakeAt(o->Position, (float)(Random::Rand() % 2 - 2) * 0.5f);
             }
 
-            if ((int)o->LifeTime == o->ExtState)
+            if (crosses(static_cast<float>(o->ExtState)))
             {
                 PlayBuffer(SOUND_ASSASSIN);
             }
 
-            if ((int)o->LifeTime == o->ExtState / 2 + 2)
+            if (crosses(static_cast<float>(o->ExtState / 2 + 2)))
             {
                 PlayBuffer(SOUND_SKILL_GIGANTIC_STORM);
             }
 
-            if ((int)o->LifeTime == (o->ExtState / 2) + 5)
+            if (crosses(static_cast<float>((o->ExtState / 2) + 5)))
             {
                 PlayBuffer(SOUND_FURY_STRIKE2);
             }
@@ -9139,6 +9148,8 @@ namespace Render::Effects::Behaviors
     bool Move_MODEL_EMPIREGUARDIAN_BLOW_OF_DESTRUCTION(OBJECT* o, int index, float Luminosity)
     {
         float Matrix[3][4];
+        // The impact fires once, in the frame LifeTime crosses 23 (the frame's decrement follows this handler).
+        constexpr float ImpactLifeTime = 23.f;
     {
         if (o->SubType == 0)
         {
@@ -9154,16 +9165,16 @@ namespace Render::Effects::Behaviors
                     SetEarthQuakeAt(o->Position, 0.f);
                 }
 
-                if ((int)o->LifeTime == 23)
+                if (o->LifeTime >= ImpactLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < ImpactLifeTime)
                 {
                     Vector(0.3f, 0.3f, 1.0f, vLight);
                     //CreateEffect(MODEL_NIGHTWATER_01, o->Position, o->Angle, vLight, 0, o);
                     //CreateEffect(MODEL_NIGHTWATER_01, o->Position, o->Angle, vLight, 0, o);
 
-                    CreateEffectFpsChecked(MODEL_NIGHTWATER_01, o->Position, o->Angle, vLight, 0, o, o->PKKey, o->Kind, o->Skill, o->m_bySkillSerialNum, o->Scale * 1.0f);
-                    CreateEffectFpsChecked(MODEL_NIGHTWATER_01, o->Position, o->Angle, vLight, 0, o, o->PKKey, o->Kind, o->Skill, o->m_bySkillSerialNum, o->Scale * 1.0f);
+                    CreateEffect(MODEL_NIGHTWATER_01, o->Position, o->Angle, vLight, 0, o, o->PKKey, o->Kind, o->Skill, o->m_bySkillSerialNum, o->Scale * 1.0f);
+                    CreateEffect(MODEL_NIGHTWATER_01, o->Position, o->Angle, vLight, 0, o, o->PKKey, o->Kind, o->Skill, o->m_bySkillSerialNum, o->Scale * 1.0f);
 
-                    CreateEffectFpsChecked(MODEL_KNIGHT_PLANCRACK_A, o->Position, o->Angle, vLight, 0, o, 0, 0, 0, 0, o->Scale * 0.2f);
+                    CreateEffect(MODEL_KNIGHT_PLANCRACK_A, o->Position, o->Angle, vLight, 0, o, 0, 0, 0, 0, o->Scale * 0.2f);
 
                     vec3_t vDir, vPos, vAngle;
                     VectorSubtract(o->StartPosition, o->Position, vDir);
@@ -9183,7 +9194,7 @@ namespace Render::Effects::Behaviors
                         {
                             vAngle[2] -= (Random::Rand() % 20 + 10);
                         }
-                        CreateEffectFpsChecked(MODEL_KNIGHT_PLANCRACK_B,
+                        CreateEffect(MODEL_KNIGHT_PLANCRACK_B,
                             vPos, vAngle, vLight, 0, o, 0, 0, 0, 0, o->Scale);
                     }
                 }
@@ -9218,15 +9229,15 @@ namespace Render::Effects::Behaviors
                     }
                 }
 
-                if ((int)o->LifeTime == 23)
+                if (o->LifeTime >= ImpactLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < ImpactLifeTime)
                 {
                     vec3_t vLight;
                     Vector(0.5f, 0.5f, 1.f, vLight);
 
                     Vector(0.3f, 0.3f, 1.0f, vLight);
-                    CreateEffectFpsChecked(MODEL_NIGHTWATER_01, o->Position, o->Angle, vLight, 0, o, -1, 0, 0, 0, o->Scale * 1.1f);
-                    CreateEffectFpsChecked(MODEL_NIGHTWATER_01, o->Position, o->Angle, vLight, 0, o, -1, 0, 0, 0, o->Scale * 1.2f);
-                    CreateEffectFpsChecked(MODEL_RAKLION_BOSS_CRACKEFFECT, o->Position, o->Angle, vLight,
+                    CreateEffect(MODEL_NIGHTWATER_01, o->Position, o->Angle, vLight, 0, o, -1, 0, 0, 0, o->Scale * 1.1f);
+                    CreateEffect(MODEL_NIGHTWATER_01, o->Position, o->Angle, vLight, 0, o, -1, 0, 0, 0, o->Scale * 1.2f);
+                    CreateEffect(MODEL_RAKLION_BOSS_CRACKEFFECT, o->Position, o->Angle, vLight,
                         0, o, -1, 0, 0, 0, o->Scale * 0.4f);
 
                     vec3_t vPos, vResult;
@@ -9240,7 +9251,7 @@ namespace Render::Effects::Behaviors
                         VectorRotate(vPos, Matrix, vResult);
                         VectorAdd(vResult, o->Position, vResult);
 
-                        CreateEffectFpsChecked(MODEL_STONE1 + Random::Rand() % 2, vResult, o->Angle, o->Light, 13);
+                        CreateEffect(MODEL_STONE1 + Random::Rand() % 2, vResult, o->Angle, o->Light, 13);
                     }
                 }
 
@@ -9387,8 +9398,13 @@ namespace Render::Effects::Behaviors
             float Scale = 1.5f + (Random::Rand() % 10 * 0.02f);
             CreateParticleFpsChecked(BITMAP_SBUMB, vPosition, o->Angle, vLight, 0, Scale * o->Scale, o->Owner);
         }
-        if ((int)o->LifeTime == 15 || (int)o->LifeTime == 9 || (int)o->LifeTime == 6)
+        // Each thrust sound starts once, in the frame LifeTime crosses its value (the frame's decrement follows this
+        // handler).
+        constexpr float ThrustLifeTimes[] = { 15.f, 9.f, 6.f };
+        for (const float thrustLifeTime : ThrustLifeTimes)
         {
+            if (!(o->LifeTime >= thrustLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < thrustLifeTime))
+                continue;
             StopBuffer(SOUND_RAGESKILL_THRUST_ATTACK, true);
             PlayBuffer(SOUND_RAGESKILL_THRUST_ATTACK);
         }
@@ -9715,8 +9731,13 @@ namespace Render::Effects::Behaviors
             }
             o->Alpha *= pow(0.92f, FPS_ANIMATION_FACTOR);
             VectorScale(o->Light, powf(0.9f, FPS_ANIMATION_FACTOR), o->Light);
-            if ((int)o->LifeTime == 40 || (int)o->LifeTime == 30)
+            // Each wave fires once, in the frame LifeTime crosses its value (the frame's decrement follows this
+            // handler).
+            constexpr float WaveLifeTimes[] = { 40.f, 30.f };
+            for (const float waveLifeTime : WaveLifeTimes)
             {
+                if (!(o->LifeTime >= waveLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < waveLifeTime))
+                    continue;
                 vec3_t vLight;
                 if (o->SubType == 0)
                 {
@@ -9730,7 +9751,7 @@ namespace Render::Effects::Behaviors
                 {
                     Vector(1.0f, 0.2f, 0.0f, vLight);
                 }
-                CreateEffectFpsChecked(MODEL_WINDFOCE, o->Position, o->Angle, vLight, 3, o, -1, 0, 0, 0, 1.0f);
+                CreateEffect(MODEL_WINDFOCE, o->Position, o->Angle, vLight, 3, o, -1, 0, 0, 0, 1.0f);
             }
         }
         else if (o->SubType == 1)		//지속적인거
@@ -9767,11 +9788,14 @@ namespace Render::Effects::Behaviors
             o->Alpha *= pow(0.92f, FPS_ANIMATION_FACTOR);
             VectorScale(o->Light, powf(0.85f, FPS_ANIMATION_FACTOR), o->Light);
 
-            if ((int)o->LifeTime == 60 || (int)o->LifeTime == 50)
+            constexpr float WaveLifeTimes[] = { 60.f, 50.f };
+            for (const float waveLifeTime : WaveLifeTimes)
             {
+                if (!(o->LifeTime >= waveLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < waveLifeTime))
+                    continue;
                 vec3_t vLight;
                 Vector(1.0f, 0.5f, 0.0f, vLight);
-                CreateEffectFpsChecked(MODEL_WINDFOCE, o->Position, o->Angle, vLight, 3, o, -1, 0, 0, 0, 1.0f);
+                CreateEffect(MODEL_WINDFOCE, o->Position, o->Angle, vLight, 3, o, -1, 0, 0, 0, 1.0f);
             }
         }
         else if (o->SubType == 3)
@@ -9892,7 +9916,9 @@ namespace Render::Effects::Behaviors
         if ((int)o->LifeTime % 3 != 0)
             CreateParticleFpsChecked(BITMAP_SWORD_EFFECT_MONO, o->Position, o->Angle, o->Light, 0, o->Scale, o);
 
-        if ((int)o->LifeTime == 14)
+        // The shock wave fires once, in the frame LifeTime crosses 14 (the frame's decrement follows this handler).
+        constexpr float ShockWaveLifeTime = 14.f;
+        if (o->LifeTime >= ShockWaveLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < ShockWaveLifeTime)
         {
             Vector(0.4f, 0.4f, 1.0f, vLight);
             if (o->SubType == 0)
@@ -9907,7 +9933,7 @@ namespace Render::Effects::Behaviors
             {
                 Vector(1.0f, 0.12f, 0.0f, vLight);
             }
-            CreateEffectFpsChecked(MODEL_SHOCKWAVE01, o->Position, o->Angle, vLight, 2, o->Owner, -1, 0, 0, 0, 1.0f);
+            CreateEffect(MODEL_SHOCKWAVE01, o->Position, o->Angle, vLight, 2, o->Owner, -1, 0, 0, 0, 1.0f);
         }
     }
         return true;
