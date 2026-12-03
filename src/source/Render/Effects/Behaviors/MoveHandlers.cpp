@@ -4487,12 +4487,15 @@ namespace Render::Effects::Behaviors
     {
         vec3_t Light;
         Vector(1.f, 1.f, 1.f, Light);
+        // The piercing fires once, in the frame LifeTime crosses 13 (the frame's decrement follows this handler).
+        constexpr float PiercingLifeTime = 13.f;
+        const bool piercing = o->LifeTime >= PiercingLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < PiercingLifeTime;
         if (o->SubType == 1)
         {
             o->Angle[1] += (60.f) * FPS_ANIMATION_FACTOR;
 
-            if ((int)o->LifeTime == 13)
-                CreateEffectFpsChecked(MODEL_PIERCING, o->Position, o->Angle, o->Light, 3, o);
+            if (piercing)
+                CreateEffect(MODEL_PIERCING, o->Position, o->Angle, o->Light, 3, o);
             CheckClientArrow(o);
 
             Vector(Luminosity * 0.9f, Luminosity * 0.4f, Luminosity * 0.6f, Light);
@@ -4507,9 +4510,9 @@ namespace Render::Effects::Behaviors
 
             if (o->SubType != 0)
             {
-                if ((int)o->LifeTime == 13)
+                if (piercing)
                 {
-                    CreateEffectFpsChecked(MODEL_PIERCING, o->Position, o->Angle, o->Light, 0, o);
+                    CreateEffect(MODEL_PIERCING, o->Position, o->Angle, o->Light, 0, o);
                 }
                 else if ((int)o->LifeTime == 30)
                 {
@@ -4843,7 +4846,9 @@ namespace Render::Effects::Behaviors
             CreateParticleFpsChecked(BITMAP_BUBBLE, Position, o->Angle, o->Light, 1);
         }
         MoveJump(o);
-        if ((int)o->LifeTime == 1)
+        // Once, in the frame LifeTime crosses 1 (the frame's decrement follows this handler).
+        constexpr float ExplosionLifeTime = 1.f;
+        if (o->LifeTime >= ExplosionLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < ExplosionLifeTime)
         {
             CreateBomb(o->Position, true);
             if (o->Owner == &Hero->Object && o->SubType != 99)
@@ -4889,23 +4894,33 @@ namespace Render::Effects::Behaviors
         CreateSprite(BITMAP_LIGHT, vPos, 3.0f, Light, o);
         CreateSprite(BITMAP_LIGHT, vPos, 2.0f, Light, o);
 
-        if ((int)o->LifeTime == 30 || (int)o->LifeTime == 28 || (int)o->LifeTime == 26 || (int)o->LifeTime == 24)
+        // Each feather burst fires once, in the frame LifeTime crosses its value (the frame's decrement follows
+        // this handler).
+        constexpr float FeatherBurstLifeTimes[] = { 30.f, 28.f, 26.f, 24.f };
+        int featherBursts = 0;
+        for (const float burstLifeTime : FeatherBurstLifeTimes)
+        {
+            if (o->LifeTime >= burstLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < burstLifeTime)
+                ++featherBursts;
+        }
+        for (int burst = 0; burst < featherBursts; ++burst)
         {
             int iNumCreateFeather = Random::Rand() % 3;
             Vector(0.6f, 0.7f, 0.9f, Light);
             pModel->TransformByObjectBone(vPos, o, 1);
             for (int i = 0; i < iNumCreateFeather; i++)
             {
-                CreateEffectFpsChecked(MODEL_FEATHER, vPos, o->Angle, Light, 0, NULL, -1, 0, 0, 0, 0.6f);
-                CreateEffectFpsChecked(MODEL_FEATHER, vPos, o->Angle, Light, 1, NULL, -1, 0, 0, 0, 0.6f);
+                CreateEffect(MODEL_FEATHER, vPos, o->Angle, Light, 0, NULL, -1, 0, 0, 0, 0.6f);
+                CreateEffect(MODEL_FEATHER, vPos, o->Angle, Light, 1, NULL, -1, 0, 0, 0, 0.6f);
             }
         }
 
-        if ((int)o->LifeTime == 30)
+        constexpr float FlareLifeTime = 30.f;
+        if (o->LifeTime >= FlareLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < FlareLifeTime)
         {
             pModel->TransformByObjectBone(vPos, o, 1);
             Vector(0.4f, 0.4f, 0.9f, Light);
-            CreateJointFpsChecked(BITMAP_FLARE + 1, vPos, vPos, o->Angle, 18, o, 90.f, 40, 0, 0, -1, Light);
+            CreateJoint(BITMAP_FLARE + 1, vPos, vPos, o->Angle, 18, o, 90.f, 40, 0, 0, -1, Light);
         }
     }
         return true;
@@ -4978,12 +4993,16 @@ namespace Render::Effects::Behaviors
     {
         vec3_t Position;
     {
-        if ((int)o->LifeTime == 1 || (int)o->LifeTime == 9 || (int)o->LifeTime == 17
-            || (int)o->LifeTime == 24 || (int)o->LifeTime == 31)
+        // Each rocket fires once, in the frame LifeTime crosses its value (the frame's decrement follows this
+        // handler).
+        constexpr float LaunchLifeTimes[] = { 31.f, 24.f, 17.f, 9.f, 1.f };
+        for (const float launchLifeTime : LaunchLifeTimes)
         {
+            if (!(o->LifeTime >= launchLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < launchLifeTime))
+                continue;
             Vector(o->Position[0] + (Random::Rand() % 200 - 100), o->Position[1] + (Random::Rand() % 200 - 100),
                    o->Position[2], Position);
-            CreateJointFpsChecked(BITMAP_JOINT_SPIRIT, Position, Position, o->Angle, 25, o, 1.f, -1, o->SubType);
+            CreateJoint(BITMAP_JOINT_SPIRIT, Position, Position, o->Angle, 25, o, 1.f, -1, o->SubType);
         }
     }
         return true;
@@ -5043,7 +5062,9 @@ namespace Render::Effects::Behaviors
         vec3_t Light;
         Vector(1.f, 1.f, 1.f, Light);
         vec3_t Position;
-        if (o->LifeTime == 30.f) // at the first frame of the effect
+        // Once, at the first frame of the effect (created with LifeTime 30): the frame LifeTime crosses 30.
+        constexpr float ForceLifeTime = 30.f;
+        if (o->LifeTime >= ForceLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < ForceLifeTime)
         {
             VectorCopy(o->Position, Position);
             Position[2] += 100.f;
@@ -5051,13 +5072,13 @@ namespace Render::Effects::Behaviors
             {
                 vec3_t Light;
                 Vector(1.f, 1.f, 1.f, Light);
-                CreateJointFpsChecked(BITMAP_JOINT_FORCE, Position, Position, o->HeadAngle, 10, o->Owner, 150.f, o->PKKey, o->Skill, 0, -1, Light);
+                CreateJoint(BITMAP_JOINT_FORCE, Position, Position, o->HeadAngle, 10, o->Owner, 150.f, o->PKKey, o->Skill, 0, -1, Light);
             }
             else
                 if (o->SubType == 0)
-                    CreateJointFpsChecked(BITMAP_JOINT_FORCE, Position, Position, o->HeadAngle, 0, o->Owner, 150.f, o->PKKey, o->Skill);
+                    CreateJoint(BITMAP_JOINT_FORCE, Position, Position, o->HeadAngle, 0, o->Owner, 150.f, o->PKKey, o->Skill);
                 else
-                    CreateJointFpsChecked(BITMAP_JOINT_FORCE, Position, Position, o->HeadAngle, 8, o->Owner, 150.f, o->PKKey, o->Skill);
+                    CreateJoint(BITMAP_JOINT_FORCE, Position, Position, o->HeadAngle, 8, o->Owner, 150.f, o->PKKey, o->Skill);
         }
         return true;
     }
@@ -5154,7 +5175,9 @@ namespace Render::Effects::Behaviors
         VectorAdd(o->Position, Position, o->StartPosition);
         CreateParticleFpsChecked(BITMAP_FIRE + 2, o->StartPosition, o->Angle, Light, 10, o->Scale);
 
-        if ((int)o->LifeTime == 1)
+        // Once, in the frame LifeTime crosses 1 (the frame's decrement follows this handler).
+        constexpr float ExplosionLifeTime = 1.f;
+        if (o->LifeTime >= ExplosionLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < ExplosionLifeTime)
         {
             CreateBomb2(o->Position, false);
         }
@@ -5216,18 +5239,19 @@ namespace Render::Effects::Behaviors
             Height = RequestTerrainHeight(o->Position[0], o->Position[1]);
             if (o->Position[2] < Height)
             {
+                // The impact is a one-shot (the effect retires below), so nothing in it is scaled by frame rate.
                 Vector(0.24f, 0.28f, 0.8f, Light);
                 VectorCopy(o->Position, Position);
                 Position[2] += 50.f;
-                CreateParticleFpsChecked(BITMAP_SMOKE, Position, o->Angle, Light, 11,
-                                         (float)(Random::Rand() % 32 + 80) * 0.025f);
+                CreateParticle(BITMAP_SMOKE, Position, o->Angle, Light, 11,
+                               (float)(Random::Rand() % 32 + 80) * 0.025f);
 
-                if (rand_fps_check(5))
+                if (Random::Rand() % 5 == 0)
                 {
                     CreateEffect(MODEL_ICE_SMALL, Position, o->Angle, o->Light);
                 }
 
-                CreateEffectFpsChecked(MODEL_BLIZZARD, Position, o->Angle, o->Light, 1, NULL, o->PKKey);
+                CreateEffect(MODEL_BLIZZARD, Position, o->Angle, o->Light, 1, NULL, o->PKKey);
 
                 o->Live = false;
             }
@@ -5236,7 +5260,9 @@ namespace Render::Effects::Behaviors
         {
             o->BlendMeshLight *= pow(1.0f / (1.1f), FPS_ANIMATION_FACTOR);
 
-            if ((int)o->LifeTime == 18 && o->PKKey == 1)
+            // Once, in the frame LifeTime crosses 18 (the frame's decrement follows this handler).
+            constexpr float SoundLifeTime = 18.f;
+            if (o->LifeTime >= SoundLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < SoundLifeTime && o->PKKey == 1)
                 PlayBuffer(SOUND_SUDDEN_ICE2);
         }
         else if (o->SubType == 2)
@@ -5283,7 +5309,9 @@ namespace Render::Effects::Behaviors
             CreateParticleFpsChecked(BITMAP_SMOKE, o->Position, o->Angle, Light, 13);
             CreateParticleFpsChecked(BITMAP_SMOKE, o->Position, o->Angle, Light, 13);
 
-            if ((int)o->LifeTime == 1)
+            // Once, in the frame LifeTime crosses 1 (the frame's decrement follows this handler).
+            constexpr float ExplosionLifeTime = 1.f;
+            if (o->LifeTime >= ExplosionLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < ExplosionLifeTime)
             {
                 CreateBomb(o->Position, true);
             }
@@ -6087,15 +6115,19 @@ namespace Render::Effects::Behaviors
     bool Move_MODEL_CUNDUN_SKILL(OBJECT* o, int index, float Luminosity)
     {
         vec3_t Angle;
+        // The bursts fire once, at the first frame of the effect (created with LifeTime 30): the frame LifeTime
+        // crosses 30 (the frame's decrement follows this handler).
+        constexpr float BurstLifeTime = 30.f;
+        const bool burst = o->LifeTime >= BurstLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < BurstLifeTime;
         if (o->SubType == 0)
         {
-            if ((int)o->LifeTime == 30)
+            if (burst)
             {
                 for (int i = 0; i < 10; ++i)
                 {
                     vec3_t Angle;
                     Vector(0, 0, o->Angle[2] + 320 + i * 8, Angle);
-                    CreateEffectFpsChecked(MODEL_CUNDUN_PHOENIX, o->Position, Angle, o->Light, 0);
+                    CreateEffect(MODEL_CUNDUN_PHOENIX, o->Position, Angle, o->Light, 0);
                 }
             }
         }
@@ -6104,12 +6136,12 @@ namespace Render::Effects::Behaviors
             vec3_t Angle;
             Angle[0] = 0;
             Angle[1] = 0;
-            if ((int)o->LifeTime == 30)
+            if (burst)
             {
                 for (int i = 0; i < 20; ++i)
                 {
                     Angle[2] = (float)(o->PKKey * 30);
-                    CreateEffectFpsChecked(MODEL_CUNDUN_DRAGON_HEAD, o->Position, Angle, o->Light);
+                    CreateEffect(MODEL_CUNDUN_DRAGON_HEAD, o->Position, Angle, o->Light);
                 }
             }
             if (o->PKKey > 5 && o->PKKey < 10)
@@ -7573,7 +7605,16 @@ namespace Render::Effects::Behaviors
                                              Random::Rand() % 7 == 3 ? vLight2 : vLight1, 0, 0.5f);
                 }
 
-                if ((int)o->LifeTime == 30 || (int)o->LifeTime == 15 || (int)o->LifeTime == 4)
+                // Each burst fires once, in the frame LifeTime crosses 30, 15 or 4 (the frame's decrement follows
+                // this handler). The values are far enough apart that one frame crosses at most one of them.
+                constexpr float BurstLifeTimes[] = { 30.f, 15.f, 4.f };
+                bool burst = false;
+                for (const float burstLifeTime : BurstLifeTimes)
+                {
+                    if (o->LifeTime >= burstLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < burstLifeTime)
+                        burst = true;
+                }
+                if (burst)
                 {
                     vec3_t vAngle;
 
@@ -7586,7 +7627,8 @@ namespace Render::Effects::Behaviors
                                             o->Owner->PriorAction, o->Owner->Angle, o->Owner->HeadAngle);
                     characterBMD->TransformPosition(ownerBones[20], vRelativePos, vtaWorldPos, false);
 
-                    if (rand_fps_check(2)) {
+                    // One burst, so its random choices are plain rolls, not per-frame chances.
+                    if (Random::Rand() % 2 == 0) {
                         vtaWorldPos[0] += Random::Rand() % 40 + 10;
                     }
                     else {
@@ -7600,17 +7642,17 @@ namespace Render::Effects::Behaviors
 
                     for (int k = 0; k < 70; ++k)
                     {
-                        if (rand_fps_check(3)) {
+                        if (Random::Rand() % 3 == 0) {
                             CreateParticle(BITMAP_CHERRYBLOSSOM_EVENT_PETAL, vtaWorldPos, o->Angle,
                                            Random::Rand() % 7 == 3 ? vLight2 : vLight1, 0, 0.4f);
                         }
-                        CreateParticleFpsChecked(BITMAP_CHERRYBLOSSOM_EVENT_FLOWER, vtaWorldPos, o->Angle,
-                                                 Random::Rand() % 4 == 3 ? vLight2 : vLight1, 0, 0.4f);
+                        CreateParticle(BITMAP_CHERRYBLOSSOM_EVENT_FLOWER, vtaWorldPos, o->Angle,
+                                       Random::Rand() % 4 == 3 ? vLight2 : vLight1, 0, 0.4f);
                     }
 
                     Vector(0.f, 1.f, 0.f, vAngle);
                     Vector(1.f, 0.6f, 0.8f, vLight2);
-                    CreateParticleFpsChecked(BITMAP_SHOCK_WAVE, vtaWorldPos, vAngle, vLight2, 4, 0.005f);
+                    CreateParticle(BITMAP_SHOCK_WAVE, vtaWorldPos, vAngle, vLight2, 4, 0.005f);
 
                     characterBMD->Animation(ownerBones, o->Owner->AnimationFrame, o->Owner->PriorAnimationFrame,
                                             o->Owner->PriorAction, o->Owner->Angle, o->Owner->HeadAngle);
