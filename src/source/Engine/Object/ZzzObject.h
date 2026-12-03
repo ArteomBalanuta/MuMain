@@ -16,7 +16,9 @@ extern OBJECT Fishs[];
 extern float EarthQuake;
 
 // Sets EarthQuake from a source near the hero, fading to nothing at about a screen away; returns whether it was in range.
-// Map-wide event shakes write EarthQuake directly.
+// The first source in a rendered frame replaces the shake; later sources in that frame replace it only when stronger,
+// so a source whose shake has ended (magnitude 0) does not erase another one's. Map-wide event shakes write EarthQuake
+// directly.
 bool SetEarthQuakeAt(const vec3_t sourcePosition, float magnitude);
 extern bool EnableShadow;
 extern float AmbientShadowAngle;
