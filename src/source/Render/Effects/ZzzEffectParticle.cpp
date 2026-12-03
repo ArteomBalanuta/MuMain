@@ -4233,7 +4233,8 @@ void MoveParticles()
                         Life = 1;
                     o->Frame = (20 - Life) / 2;
                     vec3_t  p, Angle;
-                    if ((int)o->LifeTime == 20)
+                    // The ring fires once, in the frame LifeTime crosses 20 (MoveParticles decrements before this handler).
+                    if (o->LifeTime < 20 && o->LifeTime + FPS_ANIMATION_FACTOR >= 20)
                     {
                         o->LifeTime = 19.9f;
                         for (int j = 0; j < 18; j++)
@@ -4253,7 +4254,8 @@ void MoveParticles()
                         }
                     }
                     else
-                        if ((int)o->LifeTime == 10)
+                        // The ring fires once, in the frame LifeTime crosses 10 (MoveParticles decrements before this handler).
+                        if (o->LifeTime < 10 && o->LifeTime + FPS_ANIMATION_FACTOR >= 10)
                         {
                             o->LifeTime = 9.9f;
                             for (int j = 0; j < 18; j++)
@@ -4271,7 +4273,8 @@ void MoveParticles()
                             }
                         }
                         else
-                            if ((int)o->LifeTime == 1)
+                            // The ring fires once, in the frame LifeTime crosses 1 (MoveParticles decrements before this handler).
+                            if (o->LifeTime < 1 && o->LifeTime + FPS_ANIMATION_FACTOR >= 1)
                             {
                                 o->LifeTime = 0.99f;
                                 for (int j = 0; j < 18; j++)
@@ -4811,10 +4814,11 @@ void MoveParticles()
                 switch (o->SubType)
                 {
                 case 1:
-                    if ((int)o->LifeTime == 10)
+                    // The kick fires once, in the frame LifeTime crosses 10 (MoveParticles decrements before this handler).
+                    if (o->LifeTime < 10 && o->LifeTime + FPS_ANIMATION_FACTOR >= 10)
                     {
-                        o->Velocity[1] += (32 * 0.2f) * FPS_ANIMATION_FACTOR;
-                        o->Scale -= 0.15f * FPS_ANIMATION_FACTOR;
+                        o->Velocity[1] += 32 * 0.2f;
+                        o->Scale -= 0.15f;
                     }
                     o->Rotation = (float)(Random::Rand() % 360);
                     o->Light[0] -= (0.05f) * FPS_ANIMATION_FACTOR;
@@ -4822,10 +4826,11 @@ void MoveParticles()
                     o->Light[2] -= (0.05f) * FPS_ANIMATION_FACTOR;
                     break;
                 case 5:
-                    if ((int)o->LifeTime == 10)
+                    // The kick fires once, in the frame LifeTime crosses 10 (MoveParticles decrements before this handler).
+                    if (o->LifeTime < 10 && o->LifeTime + FPS_ANIMATION_FACTOR >= 10)
                     {
-                        o->Velocity[1] += (32 * 0.2f) * FPS_ANIMATION_FACTOR;
-                        o->Scale *= powf(0.8f, FPS_ANIMATION_FACTOR);
+                        o->Velocity[1] += 32 * 0.2f;
+                        o->Scale *= 0.8f;
                     }
                     o->Rotation = (float)(Random::Rand() % 360);
                     o->Light[0] -= (0.05f) * FPS_ANIMATION_FACTOR;
@@ -6916,11 +6921,12 @@ void MoveParticles()
                 break;
                 case 25:
                 {
-                    if ((int)o->LifeTime == 19)
+                    // The pull fires once, in the frame LifeTime crosses 19 (MoveParticles decrements before this handler).
+                    if (o->LifeTime < 19 && o->LifeTime + FPS_ANIMATION_FACTOR >= 19)
                     {
-                        o->Velocity[0] -= (1.f) * FPS_ANIMATION_FACTOR;
-                        o->Velocity[1] -= (1.f) * FPS_ANIMATION_FACTOR;
-                        o->Velocity[2] -= (1.f) * FPS_ANIMATION_FACTOR;
+                        o->Velocity[0] -= 1.f;
+                        o->Velocity[1] -= 1.f;
+                        o->Velocity[2] -= 1.f;
                     }
 
                     o->Light[0] *= powf(1.0f / (1.05f), FPS_ANIMATION_FACTOR);
@@ -7275,11 +7281,12 @@ void MoveParticles()
                 }
                 else if (o->SubType == 1)
                 {
-                    if ((int)o->LifeTime == 69)
+                    // The pull fires once, in the frame LifeTime crosses 69 (MoveParticles decrements before this handler).
+                    if (o->LifeTime < 69 && o->LifeTime + FPS_ANIMATION_FACTOR >= 69)
                     {
-                        o->Velocity[0] -= (1.f) * FPS_ANIMATION_FACTOR;
-                        o->Velocity[1] -= (1.f) * FPS_ANIMATION_FACTOR;
-                        o->Velocity[2] -= (1.f) * FPS_ANIMATION_FACTOR;
+                        o->Velocity[0] -= 1.f;
+                        o->Velocity[1] -= 1.f;
+                        o->Velocity[2] -= 1.f;
                     }
 
                     o->Light[0] *= powf(1.0f / (1.01f), FPS_ANIMATION_FACTOR);

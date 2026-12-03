@@ -3764,7 +3764,8 @@ static void MoveJoint(JOINT* o, int iIndex)
             }
             else if (o->SubType != 7 && o->SubType != 8 && o->SubType != 12)
             {
-                if ((int)o->LifeTime == 1)
+                // The sparkle fires once, in the frame LifeTime crosses 1 (the frame's decrement follows this handler).
+                if (o->LifeTime >= 1 && o->LifeTime - FPS_ANIMATION_FACTOR < 1)
                 {
                     CreateSprite(BITMAP_SHINY + 1, p, (float)(Random::Rand() % 8 + 8) * 0.2f, o->Light, o->Target,
                                  (float)(Random::Rand() % 360));
@@ -4163,12 +4164,13 @@ static void MoveJoint(JOINT* o, int iIndex)
             vec3_t Position, Angle;
             VectorCopy(o->Position, Position);
 
-            if ((int)o->LifeTime == 100)//% 10 == 0)
+            // The ring of 120 fires once, in the frame LifeTime crosses 100 (the frame's decrement follows this handler).
+            if (o->LifeTime >= 100 && o->LifeTime - FPS_ANIMATION_FACTOR < 100)
             {
                 for (int i = 0; i < 120; ++i)
                 {
                     Vector(0.f, 0.f, i * 3.f, Angle);
-                    CreateJointFpsChecked(BITMAP_JOINT_SPIRIT, Position, o->Position, Angle, 16, NULL, 0.9f);
+                    CreateJoint(BITMAP_JOINT_SPIRIT, Position, o->Position, Angle, 16, NULL, 0.9f);
                 }
             }
         }
@@ -4270,9 +4272,10 @@ static void MoveJoint(JOINT* o, int iIndex)
             CreateSprite(BITMAP_LIGHT, o->Position, 0.5f, o->Light, o->Target);
             CreateSprite(BITMAP_DS_SHOCK, o->Position, 0.15f, o->Light, o->Target);
 
-            if ((int)o->LifeTime == 10)
+            // The firecracker fires once, in the frame LifeTime crosses 10 (the frame's decrement follows this handler).
+            if (o->LifeTime >= 10 && o->LifeTime - FPS_ANIMATION_FACTOR < 10)
             {
-                CreateEffectFpsChecked(BITMAP_FIRECRACKER0002, o->Position, o->Angle, o->Light, o->Skill);
+                CreateEffect(BITMAP_FIRECRACKER0002, o->Position, o->Angle, o->Light, o->Skill);
             }
         }
         break;
@@ -5723,7 +5726,8 @@ static void MoveJoint(JOINT* o, int iIndex)
                 }
             }
             fPos = fPos / (float)(30 + o->MultiUse) * 30.f;
-            if ((int)o->LifeTime == 30)
+            // The sound plays once, in the frame LifeTime crosses 30 (the frame's decrement follows this handler).
+            if (o->LifeTime >= 30 && o->LifeTime - FPS_ANIMATION_FACTOR < 30)
             {
                 PlayBuffer(SOUND_METEORITE01);
             }

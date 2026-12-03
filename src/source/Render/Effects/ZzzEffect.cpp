@@ -7047,17 +7047,19 @@ void MoveEffect(OBJECT* o, int iIndex)
             int WallIndex = TERRAIN_INDEX_REPEAT(PositionX, PositionY);
             int Wall = TerrainWall[WallIndex] & TW_NOGROUND;
 
-            if ((int)o->LifeTime == 1 || Wall == TW_NOGROUND)
+            // The explosion and the stones fire once, in the frame LifeTime crosses 1 (the frame's decrement follows
+            // this handler), or when the fire lands on a wall.
+            if ((o->LifeTime >= 1 && o->LifeTime - FPS_ANIMATION_FACTOR < 1) || Wall == TW_NOGROUND)
             {
                 o->Position[2] = Height;
 
                 Vector(0.f, 0.f, 0.f, o->Direction);
                 vec3_t Position;
                 Vector(o->Position[0], o->Position[1], o->Position[2] + 80.f, Position);
-                CreateParticleFpsChecked(BITMAP_EXPLOTION, Position, o->Angle, Light);
+                CreateParticle(BITMAP_EXPLOTION, Position, o->Angle, Light);
                 for (int j = 0; j < 6; j++)
                 {
-                    CreateEffectFpsChecked(MODEL_STONE1 + Random::Rand() % 2, o->Position, o->Angle, o->Light);
+                    CreateEffect(MODEL_STONE1 + Random::Rand() % 2, o->Position, o->Angle, o->Light);
                 }
                 o->Live = false;
             }
@@ -7280,11 +7282,12 @@ void MoveEffect(OBJECT* o, int iIndex)
 
             CheckTargetRange(o);
 
-            if ((int)o->LifeTime == 1)
+            // The three flares fire once, in the frame LifeTime crosses 1 (the frame's decrement follows this handler).
+            if (o->LifeTime >= 1 && o->LifeTime - FPS_ANIMATION_FACTOR < 1)
             {
                 for (int i = 0; i < 3; i++)
                 {
-                    CreateEffectFpsChecked(MODEL_EFFECT_SAPITRES_ATTACK_2, o->Position, o->Angle, vLight, 0);
+                    CreateEffect(MODEL_EFFECT_SAPITRES_ATTACK_2, o->Position, o->Angle, vLight, 0);
                 }
             }
         }
@@ -7302,12 +7305,18 @@ void MoveEffect(OBJECT* o, int iIndex)
             VectorCopy(o->Owner->Position, o->Position);
             vec3_t vLight, vPos;
 
+            // Each burst fires once, in the frame LifeTime crosses its value (the frame's decrement follows this handler).
+            constexpr float FirstBurstLifeTime = 45.f;
+            constexpr float SecondBurstLifeTime = 35.f;
+            constexpr float ThirdBurstLifeTime = 25.f;
             Vector(0.4f, 0.3f, 0.9f, vLight);
-            if ((int)o->LifeTime == 45 || (int)o->LifeTime == 35 || (int)o->LifeTime == 25)
+            if ((o->LifeTime >= FirstBurstLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < FirstBurstLifeTime) ||
+                (o->LifeTime >= SecondBurstLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < SecondBurstLifeTime) ||
+                (o->LifeTime >= ThirdBurstLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < ThirdBurstLifeTime))
             {
-                CreateEffectFpsChecked(BITMAP_SHOCK_WAVE, o->Position, o->Angle, vLight, 14, o, -1, 0, 0, 0, 5.0f);
-                CreateEffectFpsChecked(BITMAP_SHOCK_WAVE, o->Position, o->Angle, vLight, 14, o, -1, 0, 0, 0, 5.0f);
-                CreateEffectFpsChecked(BITMAP_TWLIGHT, o->Position, o->Angle, vLight, 3, o, -1, 0, 0, 0, 6.0f);
+                CreateEffect(BITMAP_SHOCK_WAVE, o->Position, o->Angle, vLight, 14, o, -1, 0, 0, 0, 5.0f);
+                CreateEffect(BITMAP_SHOCK_WAVE, o->Position, o->Angle, vLight, 14, o, -1, 0, 0, 0, 5.0f);
+                CreateEffect(BITMAP_TWLIGHT, o->Position, o->Angle, vLight, 3, o, -1, 0, 0, 0, 6.0f);
             }
 
             Vector(0.7f, 0.3f, 0.9f, vLight);
@@ -7325,12 +7334,12 @@ void MoveEffect(OBJECT* o, int iIndex)
             }
 
             Vector(0.2f, 0.2f, 0.9f, vLight);
-            if ((int)o->LifeTime == 45)
+            if (o->LifeTime >= FirstBurstLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < FirstBurstLifeTime)
             {
                 pModel->TransformByObjectBone(vPos, o->Owner, 28);
-                CreateEffectFpsChecked(MODEL_ARROWSRE06, vPos, o->Angle, vLight, 1, o->Owner, 28);
+                CreateEffect(MODEL_ARROWSRE06, vPos, o->Angle, vLight, 1, o->Owner, 28);
                 pModel->TransformByObjectBone(vPos, o->Owner, 37);
-                CreateEffectFpsChecked(MODEL_ARROWSRE06, vPos, o->Angle, vLight, 1, o->Owner, 37);
+                CreateEffect(MODEL_ARROWSRE06, vPos, o->Angle, vLight, 1, o->Owner, 37);
             }
 
             if (o->LifeTime >= 30)
@@ -7396,19 +7405,19 @@ void MoveEffect(OBJECT* o, int iIndex)
             if (o->Owner->Type != MODEL_PLAYER)
                 break;
 
-            if (o->LifeTime > 15)
+            // The scale resets to 2 once, in the frame LifeTime crosses 15 (the frame's decrement follows this handler).
+            if (o->LifeTime >= 15 && o->LifeTime - FPS_ANIMATION_FACTOR < 15)
+            {
+                o->Scale = 2.f;
+            }
+            else if (o->LifeTime > 15)
             {
                 o->Scale *= pow(0.9f, FPS_ANIMATION_FACTOR);
             }
             else
-                if ((int)o->LifeTime == 15)
-                {
-                    o->Scale = 2.f;
-                }
-                else
-                {
-                    o->Scale *= pow(0.65f, FPS_ANIMATION_FACTOR);
-                }
+            {
+                o->Scale *= pow(0.65f, FPS_ANIMATION_FACTOR);
+            }
 
             if (o->PKKey == 0)
             {
@@ -7580,7 +7589,8 @@ void MoveEffect(OBJECT* o, int iIndex)
     {
         if (o->SubType == 0)
         {
-            if ((int)o->LifeTime == 20)
+            // The ring holds for one frame, the frame LifeTime crosses 20 (the frame's decrement follows this handler).
+            if (o->LifeTime >= 20 && o->LifeTime - FPS_ANIMATION_FACTOR < 20)
                 break;
 
             o->Scale += (0.1f) * FPS_ANIMATION_FACTOR;
@@ -7596,11 +7606,17 @@ void MoveEffect(OBJECT* o, int iIndex)
     {
         if (o->SubType == 0)
         {
-            if ((int)o->LifeTime == 28 || (int)o->LifeTime == 18 || (int)o->LifeTime == 8)
+            // Each ring fires once, in the frame LifeTime crosses its value (the frame's decrement follows this handler).
+            constexpr float FirstRingLifeTime = 28.f;
+            constexpr float SecondRingLifeTime = 18.f;
+            constexpr float ThirdRingLifeTime = 8.f;
+            if ((o->LifeTime >= FirstRingLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < FirstRingLifeTime) ||
+                (o->LifeTime >= SecondRingLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < SecondRingLifeTime) ||
+                (o->LifeTime >= ThirdRingLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < ThirdRingLifeTime))
             {
                 vec3_t vLight;
                 Vector(1.0f, 0.2f, 0.5f, vLight);
-                CreateEffectFpsChecked(BITMAP_RING_OF_GRADATION, o->Owner->Position, o->Angle, vLight, 0, o->Owner, 0, 0, 0, 0, 1.2f);
+                CreateEffect(BITMAP_RING_OF_GRADATION, o->Owner->Position, o->Angle, vLight, 0, o->Owner, 0, 0, 0, 0, 1.2f);
             }
         }
     }break;
