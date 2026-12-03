@@ -165,11 +165,14 @@ namespace Render::Effects::Behaviors
             o->Light[0] *= pow(0.98f, FPS_ANIMATION_FACTOR);
             o->Light[1] *= pow(0.98f, FPS_ANIMATION_FACTOR);
             o->Light[2] *= pow(0.98f, FPS_ANIMATION_FACTOR);
-            if ((int)o->LifeTime == 40)
-                CreateEffectFpsChecked(MODEL_INFINITY_ARROW3, o->Position, o->Angle, o->Light, 2, o);
-            else
-                if ((int)o->LifeTime == 20)
-                    CreateEffectFpsChecked(MODEL_INFINITY_ARROW3, o->Position, o->Angle, o->Light, 3, o);
+            // Each ring fires once, in the frame LifeTime crosses its value (the frame's decrement follows this
+            // handler).
+            constexpr float FirstRingLifeTime = 40.f;
+            constexpr float SecondRingLifeTime = 20.f;
+            if (o->LifeTime >= FirstRingLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < FirstRingLifeTime)
+                CreateEffect(MODEL_INFINITY_ARROW3, o->Position, o->Angle, o->Light, 2, o);
+            else if (o->LifeTime >= SecondRingLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < SecondRingLifeTime)
+                CreateEffect(MODEL_INFINITY_ARROW3, o->Position, o->Angle, o->Light, 3, o);
             VectorCopy(o->Owner->Position, o->Position);
         }
         else if (o->SubType == 2)
@@ -209,25 +212,26 @@ namespace Render::Effects::Behaviors
             VectorScale(o->Direction, ftmp, o->Light);
         }
 
-        if ((int)o->LifeTime == 23)
+        // The shock wave fires once, in the frame LifeTime crosses 23 (the frame's decrement follows this handler).
+        constexpr float ShockWaveLifeTime = 23.f;
+        if (o->LifeTime >= ShockWaveLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < ShockWaveLifeTime)
         {
             if (o->SubType == 1)
             {
                 Vector(0.3f, 0.3f, 0.8f, nLight);
-                CreateEffectFpsChecked(BITMAP_SHOCK_WAVE, o->Owner->Position, o->Owner->Angle,
-                    nLight, 9, o->Owner, -1, 0, 0, 0);
+                CreateEffect(BITMAP_SHOCK_WAVE, o->Owner->Position, o->Owner->Angle, nLight, 9, o->Owner, -1, 0, 0, 0);
             }
             else if (o->SubType == 2)
             {
                 vec3_t vShockColor = { 0.8f, 0.3f, 0.3f };
-                CreateEffectFpsChecked(BITMAP_SHOCK_WAVE, o->Owner->Position, o->Owner->Angle,
-                    vShockColor, 9, o->Owner, -1, 0, 0, 0);
+                CreateEffect(BITMAP_SHOCK_WAVE, o->Owner->Position, o->Owner->Angle, vShockColor, 9, o->Owner, -1, 0, 0,
+                             0);
             }
             else
             {
                 vec3_t vShockColor = { 1.f, 1.f, 1.f };
-                CreateEffectFpsChecked(BITMAP_SHOCK_WAVE, o->Owner->Position, o->Owner->Angle,
-                    vShockColor, 9, o->Owner, -1, 0, 0, 0);
+                CreateEffect(BITMAP_SHOCK_WAVE, o->Owner->Position, o->Owner->Angle, vShockColor, 9, o->Owner, -1, 0, 0,
+                             0);
             }
         }
 
@@ -425,14 +429,16 @@ namespace Render::Effects::Behaviors
     bool Move_MODEL_KENTAUROS_ARROW(OBJECT* o, int index, float Luminosity)
     {
     {
-        if ((int)o->LifeTime == 24)
+        // The launch fires once, in the frame LifeTime crosses 24 (the frame's decrement follows this handler).
+        constexpr float LaunchLifeTime = 24.f;
+        if (o->LifeTime >= LaunchLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < LaunchLifeTime)
         {
             vec3_t vDir;
             vec34_t vMat;
             Vector(0.f, -1.f, 0.f, vDir);
             AngleMatrix(o->Angle, vMat);
             VectorRotate(vDir, vMat, o->Direction);
-            CreateJointFpsChecked(BITMAP_FLARE + 1, o->Position, o->Position, o->Angle, 17, o, 15.f, 40);
+            CreateJoint(BITMAP_FLARE + 1, o->Position, o->Position, o->Angle, 17, o, 15.f, 40);
         }
         if (o->LifeTime <= 24)
         {
@@ -2058,7 +2064,10 @@ namespace Render::Effects::Behaviors
                 CreateJointFpsChecked(BITMAP_JOINT_THUNDER, vPos, pTargetObj->Position, pTargetObj->Angle, 0, pTargetObj, 10.f, -1, 0, 0, -1, vLight);
             }
 
-            if ((int)o->LifeTime == 15)
+            // The burst on the target fires once, in the frame LifeTime crosses 15 (the frame's decrement follows
+            // this handler).
+            constexpr float BurstLifeTime = 15.f;
+            if (o->LifeTime >= BurstLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < BurstLifeTime)
             {
                 int iNumBones = pTargetModel->NumBones;
                 float fRandom;
@@ -2069,7 +2078,7 @@ namespace Render::Effects::Behaviors
 
                     Vector(0.2f, 0.2f, 0.8f, vLight);
                     fRandom = 3.0f + ((float)(Random::Rand() % 20 - 10) * 0.1f);
-                    CreateParticleFpsChecked(BITMAP_LIGHT, vPos, vAngle, vLight, 5, fRandom);
+                    CreateParticle(BITMAP_LIGHT, vPos, vAngle, vLight, 5, fRandom);
                 }
             }
         }
@@ -2196,7 +2205,9 @@ namespace Render::Effects::Behaviors
             }
         }
 
-        if ((int)o->LifeTime == 64)
+        // The drain burst fires once, in the frame LifeTime crosses 64 (the frame's decrement follows this handler).
+        constexpr float DrainLifeTime = 64.f;
+        if (o->LifeTime >= DrainLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < DrainLifeTime)
         {
             VectorCopy(pSourceObj->Position, pSourceModel->BodyOrigin);
             pSourceModel->TransformPosition(pSourceObj->BoneTransform[18], vRelativePos, vSourcePos, true);
@@ -2211,7 +2222,8 @@ namespace Render::Effects::Behaviors
                 Vector(0.4f, 0.4f, 0.8f, vLight);
                 //CreateParticle( BITMAP_LIGHT, vTargetPos, pTargetObj->Angle, vLight, 14, 3.5f);
 
-                if (rand_fps_check(2))
+                // One burst, so the bone choice is a plain roll, not a per-frame chance.
+                if (Random::Rand() % 2 == 0)
                 {
                     VectorCopy(pSourceObj->Position, vSourcePos);
                     vSourcePos[2] += 80.0f;
@@ -2888,7 +2900,11 @@ namespace Render::Effects::Behaviors
         vec3_t Angle;
         vec3_t Position;
     {
-        if ((int)o->LifeTime == 8)
+        // The flares and the fissure each fire once, in the frame LifeTime crosses their value (the frame's
+        // decrement follows this handler).
+        constexpr float FlaresLifeTime = 8.f;
+        constexpr float FissureLifeTime = 2.f;
+        if (o->LifeTime >= FlaresLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < FlaresLifeTime)
         {
             for (int i = 0; i < 16; ++i)
             {
@@ -2904,14 +2920,14 @@ namespace Render::Effects::Behaviors
 
                 Position[0] += Random::Rand() % 600 - 200;
                 Position[1] += Random::Rand() % 600 - 400;
-                CreateJointFpsChecked(BITMAP_FLARE, Position, Position, Angle, 24, NULL, 90);
+                CreateJoint(BITMAP_FLARE, Position, Position, Angle, 24, NULL, 90);
             }
         }
-        else if ((int)o->LifeTime == 2)
+        else if (o->LifeTime >= FissureLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < FissureLifeTime)
         {
             Vector(0.f, 0.f, Random::Rand() % 360, Angle);
-            CreateEffectFpsChecked(MODEL_FISSURE, o->Position, Angle, o->Light, 0, o);
-            CreateEffectFpsChecked(MODEL_FISSURE_LIGHT, o->Position, Angle, o->Light, 0, o);
+            CreateEffect(MODEL_FISSURE, o->Position, Angle, o->Light, 0, o);
+            CreateEffect(MODEL_FISSURE_LIGHT, o->Position, Angle, o->Light, 0, o);
             o->Live = false;
         }
     }
@@ -2980,7 +2996,14 @@ namespace Render::Effects::Behaviors
         Vector(0.f, 0.f, 0.f, Angle);
         Vector(0.f, 0.f, 0.f, p);
 
-        if ((int)o->LifeTime == 11)
+        // The impact, the shatter and the swing's one-shots each fire once, in the frame LifeTime crosses their
+        // value (the frame's decrement follows this handler). The swing stops at the impact: between the impact
+        // and the shatter nothing moves.
+        constexpr float ImpactLifeTime = 11.f;
+        constexpr float ShatterLifeTime = 10.f;
+        constexpr float TailsLifeTime = 13.f;
+        constexpr float GravityFlipLifeTime = 15.f;
+        if (o->LifeTime >= ImpactLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < ImpactLifeTime)
         {
             vec3_t  light;
             Vector(1.f, 1.f, 1.f, light);
@@ -3013,29 +3036,27 @@ namespace Render::Effects::Behaviors
             o->StartPosition[2] = RequestTerrainHeight(o->StartPosition[0], o->StartPosition[1]) + AddHeight;
             AddHeight = 3.f;
 
-            CreateParticleFpsChecked(BITMAP_EXPLOTION, o->StartPosition, Angle, light, 0, 0.5f);
+            CreateParticle(BITMAP_EXPLOTION, o->StartPosition, Angle, light, 0, 0.5f);
 
             if (o->Kind == 0)
             {
+                // One burst: every spark is created (rand_fps_check(1) only passed every frame at 25 FPS).
                 for (int j = 0; j < 8; j++)
                 {
-                    if (rand_fps_check(1))
-                    {
-                        Vector((float)(Random::Rand() % 60 - 60.f), 0.f, (float)(Random::Rand() % 30 + 90), Angle);
-                        VectorAdd(Angle, o->Angle, Angle);
-                        VectorCopy(o->StartPosition, Position);
-                        Position[0] += Random::Rand() % 20 - 10;
-                        Position[1] += Random::Rand() % 20 - 10;
-                        CreateJoint(BITMAP_JOINT_SPARK, Position, Position, Angle);
-                        if (Random::Rand() % 8 == 0)
-                            CreateParticle(BITMAP_SPARK, Position, Angle, Light);
-                    }
+                    Vector((float)(Random::Rand() % 60 - 60.f), 0.f, (float)(Random::Rand() % 30 + 90), Angle);
+                    VectorAdd(Angle, o->Angle, Angle);
+                    VectorCopy(o->StartPosition, Position);
+                    Position[0] += Random::Rand() % 20 - 10;
+                    Position[1] += Random::Rand() % 20 - 10;
+                    CreateJoint(BITMAP_JOINT_SPARK, Position, Position, Angle);
+                    if (Random::Rand() % 8 == 0)
+                        CreateParticle(BITMAP_SPARK, Position, Angle, Light);
                 }
             }
             Vector(0.f, 0.f, 0.f, Angle);
 
             if (o->Kind == 0)
-                CreateEffectFpsChecked(MODEL_WAVE, o->StartPosition, Angle, o->Light);
+                CreateEffect(MODEL_WAVE, o->StartPosition, Angle, o->Light);
 
             o->StartPosition[2] -= 27; //* FPS_ANIMATION_FACTOR;
 
@@ -3043,9 +3064,9 @@ namespace Render::Effects::Behaviors
             {
                 if (o->Owner->Type != MODEL_WEREWOLF_HERO)
                 {
-                    CreateEffectFpsChecked(MODEL_SKILL_FURY_STRIKE + 3, o->StartPosition, Angle, o->Light, 0, o, scale);
-                    CreateEffectFpsChecked(MODEL_SKILL_FURY_STRIKE + 1, o->StartPosition, Angle, o->Light, 0, o, scale);
-                    CreateEffectFpsChecked(MODEL_SKILL_FURY_STRIKE + 2, o->StartPosition, Angle, o->Light, 0, o, scale);
+                    CreateEffect(MODEL_SKILL_FURY_STRIKE + 3, o->StartPosition, Angle, o->Light, 0, o, scale);
+                    CreateEffect(MODEL_SKILL_FURY_STRIKE + 1, o->StartPosition, Angle, o->Light, 0, o, scale);
+                    CreateEffect(MODEL_SKILL_FURY_STRIKE + 2, o->StartPosition, Angle, o->Light, 0, o, scale);
                 }
             }
 
@@ -3075,12 +3096,12 @@ namespace Render::Effects::Behaviors
                     }
                     Position[2] = RequestTerrainHeight(Position[0], Position[1]) + AddHeight;
 
-                    CreateEffectFpsChecked(MODEL_SKILL_FURY_STRIKE + 4, Position, Angle, o->Light, 0, o->Owner, scale);
-                    CreateEffectFpsChecked(MODEL_SKILL_FURY_STRIKE + 5, Position, Angle, o->Light, 0, o->Owner, scale);
+                    CreateEffect(MODEL_SKILL_FURY_STRIKE + 4, Position, Angle, o->Light, 0, o->Owner, scale);
+                    CreateEffect(MODEL_SKILL_FURY_STRIKE + 5, Position, Angle, o->Light, 0, o->Owner, scale);
                 }
             }
         }
-        else if ((int)o->LifeTime == 10)
+        else if (o->LifeTime >= ShatterLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < ShatterLifeTime)
         {
             for (int j = 0; j < 5; ++j)
             {
@@ -3125,8 +3146,8 @@ namespace Render::Effects::Behaviors
                             Pos[i][2] = RequestTerrainHeight(Pos[i][0], Pos[i][1]) + 3;
                         Angle[2] += 270.f;
 
-                        CreateEffectFpsChecked(MODEL_SKILL_FURY_STRIKE + 7, Pos[i], Angle, o->Light, 0, o->Owner, 100);
-                        CreateEffectFpsChecked(MODEL_SKILL_FURY_STRIKE + 8, Pos[i], Angle, o->Light, 0, o->Owner, 100);
+                        CreateEffect(MODEL_SKILL_FURY_STRIKE + 7, Pos[i], Angle, o->Light, 0, o->Owner, 100);
+                        CreateEffect(MODEL_SKILL_FURY_STRIKE + 8, Pos[i], Angle, o->Light, 0, o->Owner, 100);
                     }
                 }
 
@@ -3136,7 +3157,7 @@ namespace Render::Effects::Behaviors
 
             PlayBuffer(SOUND_FURY_STRIKE3);
         }
-        else
+        else if (o->LifeTime >= ImpactLifeTime)
         {
             auto count = (float)o->LifeTime;
             float	addAngle = 15.f;
@@ -3144,13 +3165,14 @@ namespace Render::Effects::Behaviors
             {
                 count = 12.5;
                 addAngle = 18.f;
-                if ((int)o->LifeTime == 15)
-                    o->Gravity *= pow(-1, FPS_ANIMATION_FACTOR);
+                // The swing turns once: pow(-1, factor) was NaN at any factor below 1.
+                if (o->LifeTime >= GravityFlipLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < GravityFlipLifeTime)
+                    o->Gravity = -o->Gravity;
             }
 
             if (o->Kind == 0)
             {
-                if ((int)o->LifeTime == 13)
+                if (o->LifeTime >= TailsLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < TailsLifeTime)
                 {
                     vec3_t  pos;
                     Vector(0.f, 0.f, 0.f, Angle);
@@ -3165,7 +3187,7 @@ namespace Render::Effects::Behaviors
                     {
                         position[0] = pos[0]; position[1] = pos[1];
                         position[2] = pos[2] - (i * 50);
-                        CreateEffectFpsChecked(MODEL_TAIL, position, Angle, o->Light);
+                        CreateEffect(MODEL_TAIL, position, Angle, o->Light);
                     }
                     pos[0] += Random::Rand() % 30 + 20;
                     pos[2] += Random::Rand() % 500 - 250;
@@ -3174,7 +3196,7 @@ namespace Render::Effects::Behaviors
                     {
                         position[0] = pos[0]; position[1] = pos[1];
                         position[2] = pos[2] - (i * 30);
-                        CreateEffectFpsChecked(MODEL_TAIL, position, Angle, o->Light);
+                        CreateEffect(MODEL_TAIL, position, Angle, o->Light);
                     }
                     PlayBuffer(SOUND_FURY_STRIKE2);
                 }
@@ -3278,18 +3300,22 @@ namespace Render::Effects::Behaviors
     {
         if (o->SubType == 0)
         {
-            if ((int)o->LifeTime == 100)
+            // Each ring fires once, in the frame LifeTime crosses its value (the frame's decrement follows this
+            // handler).
+            constexpr float FirstRingLifeTime = 100.f;
+            constexpr float SecondRingLifeTime = 70.f;
+            constexpr float ThirdRingLifeTime = 40.f;
+            if (o->LifeTime >= FirstRingLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < FirstRingLifeTime)
             {
-                CreateEffectFpsChecked(MODEL_CHANGE_UP_NASA, o->Position, o->Angle, o->Light, 1, o);
+                CreateEffect(MODEL_CHANGE_UP_NASA, o->Position, o->Angle, o->Light, 1, o);
             }
-            else
-                if ((int)o->LifeTime == 70)
-                {
-                    CreateEffectFpsChecked(MODEL_CHANGE_UP_NASA, o->Position, o->Angle, o->Light, 2, o);
-                }
-            if ((int)o->LifeTime == 40)
+            else if (o->LifeTime >= SecondRingLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < SecondRingLifeTime)
             {
-                CreateEffectFpsChecked(MODEL_CHANGE_UP_NASA, o->Position, o->Angle, o->Light, 3, o);
+                CreateEffect(MODEL_CHANGE_UP_NASA, o->Position, o->Angle, o->Light, 2, o);
+            }
+            if (o->LifeTime >= ThirdRingLifeTime && o->LifeTime - FPS_ANIMATION_FACTOR < ThirdRingLifeTime)
+            {
+                CreateEffect(MODEL_CHANGE_UP_NASA, o->Position, o->Angle, o->Light, 3, o);
             }
         }
         if (o->SubType >= 1 && o->SubType <= 3)
