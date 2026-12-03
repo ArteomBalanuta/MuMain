@@ -4533,7 +4533,7 @@ void MoveParticles()
                     vec3_t vMoveDir, vMoveVec;
                     Vector(0.0f, -1.0f, 0.0f, vMoveDir);
                     VectorRotate(vMoveDir, Matrix, vMoveVec);
-                    VectorScale(vMoveVec, 8.0f, vMoveVec);
+                    VectorScale(vMoveVec, 8.0f * FPS_ANIMATION_FACTOR, vMoveVec);
                     VectorAdd(o->Position, vMoveVec, o->Position);
 
                     VectorSubtract(o->Position, o->StartPosition, o->Position);
@@ -6303,7 +6303,7 @@ void MoveParticles()
                     vec3_t vMoveDir, vMoveVec;
                     Vector(0.0f, -1.0f, 0.0f, vMoveDir);
                     VectorRotate(vMoveDir, Matrix, vMoveVec);
-                    VectorScale(vMoveVec, 8.0f, vMoveVec);
+                    VectorScale(vMoveVec, 8.0f * FPS_ANIMATION_FACTOR, vMoveVec);
                     VectorAdd(o->Position, vMoveVec, o->Position);
 
                     VectorSubtract(o->Position, o->StartPosition, o->Position);
@@ -6532,7 +6532,7 @@ void MoveParticles()
                     vec3_t vMoveDir, vMoveVec;
                     Vector(0.0f, -1.0f, 0.0f, vMoveDir);
                     VectorRotate(vMoveDir, Matrix, vMoveVec);
-                    VectorScale(vMoveVec, 8.0f, vMoveVec);
+                    VectorScale(vMoveVec, 8.0f * FPS_ANIMATION_FACTOR, vMoveVec);
                     VectorAdd(o->Position, vMoveVec, o->Position);
 
                     VectorSubtract(o->Position, o->StartPosition, o->Position);
